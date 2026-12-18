@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 
 import francis_growth as growth
+import francis_skill_record as records
 import francis_live_panel as panel
 import francis_overview as overview
 import francis_work_map as work
@@ -22,6 +23,38 @@ _STEPS = {
     "check": "Fresh baseline",
     "transfer": "Fresh comparison",
 }
+_WEIGHTS = {
+    "weight_load": "Preparing Bolt",
+    "weight_examples": "Studying requests",
+    "weight_fit": "Training weights",
+    "weight_test": "Testing weights",
+    "weight_apply": "Using learned check",
+}
+
+
+def weight_results():
+    """Only dated counts and decisions leave the private skill record."""
+    try:
+        data = records.read()
+        if not data or not data["enabled"]:
+            return ()
+        results = {}
+        for row in reversed(data["history"]):
+            name = row["topic"]
+            if name in results:
+                continue
+            before, after = (bits.count("1") for bits in row["scores"][-2:])
+            decision = "New weights kept" if records.won(row["scores"]) else "Previous approach kept"
+            results[name] = (
+                panel.Line("section", "BOLT TRAINING · " + row["day"], "", "CYAN"),
+                panel.Line(
+                    "body",
+                    f"{growth.TITLES[name]} · {decision}. On 24 held-out requests, Bolt chose the intended check {before} times before training and {after} after.",
+                ),
+            )
+        return tuple(results.items())
+    except (OSError, ValueError, OverflowError, TypeError, KeyError, RecursionError):
+        return ()
 
 
 @dataclass(frozen=True)
@@ -34,6 +67,8 @@ class Step:
 
     @property
     def detail(self):
+        if self.mode in _WEIGHTS:
+            return "Bolt · " + _WEIGHTS[self.mode] + (" · " + self.phase if self.phase else "")
         if self.phase == "waiting":
             return self.engine.title() + " · Waiting for Reply to stay idle"
         if self.phase == "loading":
@@ -43,6 +78,8 @@ class Step:
     @property
     def caption(self):
         title = growth.TITLES[self.topic]
+        if self.mode in _WEIGHTS:
+            return "LIVE", _WEIGHTS[self.mode] + " · " + title, self.phase
         if self.phase == "waiting":
             return "WAIT", "Waiting for idle · " + title, self.engine.title()
         if self.phase == "loading":
@@ -53,6 +90,20 @@ class Step:
 def live_step(keys):
     """Only show an unambiguous, process-bound worker marker from this sample."""
     markers = [key for key in keys if key.startswith("lesson.run.")]
+    topics = [key.removeprefix("lesson.weights.") for key in keys if key.startswith("lesson.weights.")]
+    if not markers and len(topics) == 1 and topics[0] in growth.TITLES:
+        phases = [m for m in _WEIGHTS if "local." + m in keys]
+        if len(phases) != 1:
+            return None
+        mode = phases[0]
+        detail = ""
+        if mode in ("weight_examples", "weight_test"):
+            part, total = ("study", 48) if mode == "weight_examples" else ("test", 24)
+            samples = [key for key in keys if key.startswith("lesson.sample.")]
+            if len(samples) == 1 and (match := re.fullmatch(rf"lesson\.sample\.{part}\.n([1-9][0-9]?)", samples[0])):
+                if int(match[1]) <= total:
+                    detail = f"Case {match[1]}/{total}"
+        return Step(mode, topics[0], "bolt", "", detail)
     if len(markers) != 1 or not (match := _RUN.fullmatch(markers[0])):
         return None
     step = Step(*match.groups())
@@ -258,7 +309,10 @@ def _labels(c, ui, w, h, points, barriers, goals, selected, live, step):
             label = growth.TITLES[topic(key)]
             header = "LIVE"
             if step and step.topic == topic(key) and step.phase != "waiting":
-                part = "Preparing" if step.phase == "loading" else "Case " + step.phase[-1] + "/6"
+                if step.mode in _WEIGHTS:
+                    part = step.phase or _WEIGHTS[step.mode]
+                else:
+                    part = "Preparing" if step.phase == "loading" else "Case " + step.phase[-1] + "/6"
                 header += " · " + step.engine.title() + " · " + part
         work.graph._line(c, points[key], (x + width / 2, y + height / 2), tone, 1.1, 0.76)
         ui.rect(c, box, 10)

@@ -115,6 +115,18 @@ Only a new, completed practice gain is eligible. Bolt sees the skill, reason cat
 
 The private file `timing-v1.json` in the journal keeps the comparison, any winning weights and a record of the latest decision. The adapter changes only two choice logits in an isolated Bolt session. Regular conversation, tools, base model files and other models stay unchanged. `/life timing off` deletes the adapter and silences optional practice notices. `/life learning forget` removes that record along with the practice history. Messages already delivered remain in Reply.
 
+### Daily skill training
+
+With ongoing practice and private work enabled, send `/life weights on` in Reply. Francis can start with today’s evidence. At each local day change he reviews the previous day before the nightly worker expires its references. This follows the Spark’s calendar, independent of the accelerated review clock. There is at most one completed comparison per day.
+
+Verified feedback, retries, missed forecasts, uncertainty and failed checks guide the choice. A request to try a different lesson still guides ordinary practice. If there is no usable feedback, Francis counts missing details in the last four completed Bolt comparisons per skill for that day. He uses the scores for the method he kept. When more than one skill has misses, another gets a turn before repeating the last attempt. With no evidence he skips training. The six skills cover corrections, multiple requirements, numbers and units, evidence, references and capabilities.
+
+Francis trains a small rank-one adapter on 48 synthetic requests. He compares it with unmodified Bolt and any previous adapter for that skill on 24 requests from separate scenarios. A winner must make at least 21 correct choices, beat every control and retain each previously correct choice. Scores measure which of two checks to prioritize. They do not establish that complete answers improved. The local checkpoint stays read-only. The training examples contain no chat text.
+
+For a relevant ordinary Auto reply, the private Bolt worker can use the winning adapter to select one of two reviewed checks. It sees the current request locally. The weights are inactive for prose generation, tool calls, manual model choices and other engines. A stale or unavailable adapter skips the check. Training yields to Reply, respects pause and mute, and can retry an interrupted attempt after 15 minutes.
+
+Follow the live skill branch on the map or ask “What did you train today?” in Reply. The journal and skill panels show the most recent comparisons. A completed overnight result can join the regular morning report. `/life weights` explains the result and which skill the current evidence suggests next. `/life weights off` pauses training and use of these weights. The local journal file `skills-v1.json` holds up to 31 comparisons and at most one winning adapter per skill. `/life learning forget` removes the file along with the practice history.
+
 ### Ongoing practice and system checks
 
 Use `/life learning on` and then `/life learning always` with the local timer installed. While Francis is running, each idle check can start one six-example round in Auto. An active chat, pending question, private task, pause, mute, snooze or missing permission takes priority. A message during practice interrupts the round. Completed rounds stay saved. A warm model reserved for Reply takes priority without counting as a practice failure. A model must fit with memory to spare. Scheduled lessons get the first available slot. Quiet hours allow silent practice and delay messages.

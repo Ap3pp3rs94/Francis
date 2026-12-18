@@ -18,7 +18,7 @@ from francis_warm import STOP
 
 _ERRORS = (*state._ERRORS, pm.PrivateUnavailable)
 _COMMAND = re.compile(
-    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|time|forget|system|goals|coach(?: on| off)?|timing(?: on| off)?|work(?: on| off)?|archive|learning(?: forget| on| off| always| nights| goals)?))?[.!?]?",
+    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|time|forget|system|goals|coach(?: on| off)?|timing(?: on| off)?|weights(?: on| off)?|work(?: on| off)?|archive|learning(?: forget| on| off| always| nights| goals)?))?[.!?]?",
     re.I,
 )
 _GOALS = re.compile(
@@ -49,7 +49,7 @@ _HELP = (
     "of new evidence, /life pause or /life resume for background work, and /life forget to clear my proposals. "
     "Use /life work on for ATOM public reads, local evidence checks and private files, /life work off to stop those "
     "actions and /life work to see results. Use /life learning for verified lessons and preload timing. "
-    "Use /life timing to check how I decide when to speak up. Use /life learning always for ongoing practice, /life learning nights for scheduled lessons only, /life learning off to pause, /life goals for practice goals, /life system for DGX checks and /life archive to verify the latest encrypted copy."
+    "Use /life weights to see my daily skill training, /life weights on or off to control it and /life timing to check how I decide when to speak up. Use /life learning always for ongoing practice, /life learning nights for scheduled lessons only, /life learning off to pause, /life goals for practice goals, /life system for DGX checks and /life archive to verify the latest encrypted copy."
 )
 _ROLE = (
     "You are Francis, a local AI assistant in an Orb. Stay strictly within the supplied record. "
@@ -502,6 +502,12 @@ def handle(text):
         return _HELP
     command = request[1].lower() if request and request[1] else "show"
     try:
+        if command.startswith("weights"):
+            import francis_weights
+
+            if command != "weights" and not francis_weights.configure(command == "weights on"):
+                return "I need ongoing practice and permission for private work first."
+            return francis_weights.summary()
         if command.startswith("timing"):
             import francis_discretion
 

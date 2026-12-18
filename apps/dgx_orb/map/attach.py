@@ -13,6 +13,9 @@ SUPPORT = (
     HERE.parent / "candidate" / "francis_activity.py",
     HERE.parent / "candidate" / "francis_capabilities.py",
     HERE.parent / "candidate" / "francis_growth.py",
+    HERE.parent / "candidate" / "francis_practice.py",
+    HERE.parent / "candidate" / "francis_skill_cases.py",
+    HERE.parent / "candidate" / "francis_skill_record.py",
     HERE.parent / "candidate" / "francis_focus.py",
     HERE.parent / "candidate" / "francis_chat_state.py",
     HERE.parent / "candidate" / "francis_direction.py",
@@ -99,6 +102,14 @@ TIMING_RELOAD = """if hasattr(life_map, "capview") and "local.timing_fit" not in
     _refresh_module(life_map.capview)
 """
 
+WEIGHT_RELOAD = """if hasattr(life_map, "lessons") and not hasattr(life_map.Snapshot,"weights"):
+    from importlib import reload as _refresh_module
+    _refresh_module(life_map.capview.calls)
+    _refresh_module(life_map.capview)
+    _refresh_module(life_map.lessons)
+    _refresh_module(life_map)
+"""
+
 # Each anchor must be an entire, direct statement in its original scope.
 HOOKS = (
     (
@@ -114,6 +125,7 @@ HOOKS = (
         + COACH_RELOAD
         + LIVE_STEP_RELOAD
         + TIMING_RELOAD
+        + WEIGHT_RELOAD
         + "_feed = life_map.Feed()\nactivity_rect = map_activity.activity_rect\n"
         "def activity_target(w,h,detail,x,y):\n    return map_activity.target(inspector_rect(w,h),detail,x,y)\n"
         "def enable_live_overlay():\n    _feed.enable()\n"

@@ -498,10 +498,21 @@ def scheduled():
     except timing._ERRORS:
         pass  # Never turn a missing judgment into permission to interrupt.
     if not defer:
+        import francis_weights as weights
+
+        try:
+            if weights.check(sys.modules[__name__]):
+                return
+        except weights._ERRORS:
+            pass  # No decision about new weights may block ordinary practice.
         tick(ongoing=True)
 
 
 def main(args):
+    if len(args) == 3 and args[0] == "--weight-step":
+        import francis_weights as weights
+
+        return weights.calculate(sys.modules[__name__], *args[1:])
     if len(args) == 3 and args[0] == "--timing-step":
         import francis_discretion as timing
 
@@ -547,7 +558,7 @@ if __name__ == "__main__":
     env = watcher._environment()
     os.environ.clear()
     os.environ.update(env)
-    if sys.argv[1:2] in (["--nightly"], ["--timing-step"]):
+    if sys.argv[1:2] in (["--nightly"], ["--timing-step"], ["--weight-step"]):
         # The read-only Reply focus flag is on the same login session's bus.
         os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={pm._RUN}/bus"
     try:

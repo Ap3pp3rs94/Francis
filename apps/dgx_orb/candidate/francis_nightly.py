@@ -257,7 +257,7 @@ def forget():
         return False
     try:
         removed = False
-        for name in (_NAME, "system-review.json", "timing-v1.json"):
+        for name in (_NAME, "system-review.json", "timing-v1.json", "skills-v1.json"):
             try:
                 (state.ROOT / name).unlink()
                 removed = True
@@ -679,6 +679,13 @@ def begin(today):
             return current()
         yesterday = (today - timedelta(days=1)).isoformat()
         topic, reason, count, limited = _choose(book, yesterday)
+        if _always(book):
+            import francis_weights as weights
+
+            try:
+                weights.rollover(book, stamp, yesterday)
+            except weights._ERRORS:
+                pass  # Never delay the dated lesson or retain expired references.
         # A request made after midnight belongs to the following night, even
         # when today's first idle timer tick hasn't run yet.
         if "choice" in book and book["choice"][0] < stamp:
@@ -917,6 +924,10 @@ def report(run):
         lines = [f"Daytime practice · {run['day']}", f"I completed {rounds} of 10 rounds on {_TOPICS[topic]}."]
     else:
         lines = [f"Overnight practice · {run['day']}", reason + f" I chose to work on {_TOPICS[topic]}."]
+        import francis_weights as weights
+
+        if result := weights.report(run["day"]):
+            lines.append(result)
     if not any(run["scores"].values()):
         lines.append("I haven’t completed a round. I’ve made no change.")
         return "\n".join(lines)

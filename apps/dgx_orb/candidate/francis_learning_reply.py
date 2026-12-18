@@ -15,6 +15,7 @@ import francis_nightly as nightly
 import francis_practice as practice
 import francis_practice_cases as cases
 import francis_discretion as timing
+import francis_weights as weights
 
 _ERRORS = nightly._ERRORS
 _PICK = re.compile(
@@ -123,6 +124,14 @@ _OTHER_SESSION = re.compile(
 _CURRENT = re.compile(r"\b(?:ongoing|continuous|background|on your own|between chats|right now|still learning)\b", re.I)
 _CYCLE = re.compile(r"^Practice cycle [1-9]\d* · \d{4}-\d{2}-\d{2}(?:\n|$)")
 _UNVERIFIED = "I can’t verify my ongoing practice right now."
+_WEIGHTS = re.compile(
+    r"(?:francis )?(?:what (?:did you train|are you training|have you trained)(?: on)?(?: today| last night| overnight| right now)?"
+    r"|what (?:will you|do you need to|are you going to) (?:train|improve|work on) next"
+    r"|how (?:do you|did you) (?:pick|choose|decide) what to (?:train|improve)(?: next)?"
+    r"|(?:tell me about|how is|how's) your (?:daily training|skill training|weights|weight training)(?: going)?"
+    r"|(?:do|can|did|have|are) you (?:really |actually )?(?:train(?:ed|ing)?|chang(?:e|ed|ing)|updat(?:e|ed|ing))"
+    r" (?:your |the )?(?:own )?(?:model )?weights(?: today| overnight| on your own)?)"
+)
 _TIMING = re.compile(
     r"(?:francis )?(?:how do you (?:know|decide|choose) (?:when|whether) to (?:speak up|interrupt me|tell me|stay quiet)"
     r"|why did you (?:stay quiet|speak up)|how(?: is|'s) your (?:weight training|timing|adapter)(?: going)?"
@@ -165,6 +174,7 @@ def direct(text):
         or _ABILITY.fullmatch(q)
         or _DAY.fullmatch(q)
         or _ONGOING.fullmatch(q)
+        or _WEIGHTS.fullmatch(q)
         or _TIMING.fullmatch(q)
     )
 
@@ -190,7 +200,9 @@ def abilities():
             status = "Nightly practice is enabled."
             if nightly._always(book):
                 status += " My mistakes can become goals on the map. In Auto I can combine checks into a new method, test it against a simpler one and remove an instruction if it gets in the way. I also look for repeated problems on this Spark."
-                if timing.read():
+                if weights.read():
+                    status += " " + weights.summary()
+                elif timing.read():
                     status += " " + timing.summary()
         elif book and not book["enabled"]:
             status = "Nightly practice is turned off."
@@ -475,6 +487,12 @@ def _ongoing(input_id, *, explicit):
 
 def answer(text, input_id=None):
     q = _plain(text)
+    if _WEIGHTS.fullmatch(q):
+        try:
+            if weights.read() or not _TIMING.fullmatch(q):
+                return weights.summary()
+        except weights._ERRORS:
+            return "I can’t verify my daily training results right now."
     if _TIMING.fullmatch(q):
         return timing.summary()
     if q == "why did you tell me that" and input_id:
@@ -550,7 +568,8 @@ def answer(text, input_id=None):
             lead = "Good morning. " if "morning" in q and not q.endswith("this morning") else ""
             if run["day"] != date.today().isoformat() and ("last night" in q or "overnight" in q):
                 lead = _OLDER
-            return lead + _summary(run)
+            update = weights.report(run["day"]) if run["reason"] != "trial" else ""
+            return lead + _summary(run) + (" " + update if update else "")
     except _ERRORS:
         if follow:
             return None
@@ -566,7 +585,13 @@ def grounding(body, input_id):
             r"\b(?:model weights|your weights|(?:your |timing )adapter|when to speak up|weight training|interrupt me)\b",
             q,
         ):
-            return "\nYour verified local timing status. Answer in the first person when relevant. " + timing.summary()
+            daily = weights.summary() if weights.read() else ""
+            return (
+                "\nYour local training status. Answer in the first person when relevant. "
+                + daily
+                + " "
+                + timing.summary()
+            )
         related = _RELATED.search(body)
         ongoing = _ONGOING.fullmatch(q)
         if not (related or ongoing or _REFERENCE.search(body) or _FOLLOW.fullmatch(q) or _ONGOING_FOLLOW.fullmatch(q)):
@@ -593,7 +618,7 @@ def grounding(body, input_id):
             return plan
         return plan + (
             "\nYour own verified practice record follows. Discuss it in the first person when relevant. "
-            "Your morning reports are your own messages. Use the recorded date. Practice tests do not change model weights. "
+            "Your morning reports are your own messages. Use the recorded date. Practice tests leave base weights unchanged. Daily training can update separate Bolt adapters. "
             + _summary(run)
         )
     except _ERRORS:

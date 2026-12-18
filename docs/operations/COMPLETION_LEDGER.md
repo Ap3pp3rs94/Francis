@@ -130,6 +130,31 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 21:31Z - Choose a daily Bolt training target from observed difficulties
+
+Roadmap area:
+P1_INTERFACE, P3_GOVERNANCE, P8_MEMORY and P9_OBSERVABILITY on the DGX Orb
+
+The [daily trainer](../../apps/dgx_orb/self-direction.md#daily-skill-training)
+selects one of six skills from verified signals or detail misses in recent
+practice. It trains a separate rank-one output adapter on synthetic requests.
+Auto can apply a winning adapter to prioritize a check before a private
+Bolt reply. Direct model selections and tool execution bypass that choice.
+
+Both builds passed 747 tests in 84 suites and four dry runs each. The
+installed worker studied 48 synthetic examples and tested 24 held-out
+requests. The candidate chose 20 intended checks against 15 for the
+baseline. It missed the 21-case minimum and lost previously correct
+decisions. The worker kept the previous behavior. The renderer showed
+study and test positions during that run. Three Reply queries, the skill
+panel and the journal matched the saved comparison.
+
+Remaining truthful gap:
+
+The assessment measures which check to apply. It cannot establish general
+answer quality. No new skill adapter qualified in the first live run.
+The overnight rollover and incumbent comparison have offline coverage.
+
 ### 2026-12-18 21:07Z - Learn when a practice gain merits an update
 
 Roadmap area:

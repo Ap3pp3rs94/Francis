@@ -233,7 +233,7 @@ class Pool:
         path = pm._model_path(key)
         with ExitStack() as stack:
             root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="francis-", dir=pm._RUN)))
-            proc = pm._spawn(key, path, root / "model.sock")
+            proc = pm._reply_spawn(key, path, root / "model.sock")
             stack.callback(pm._stop, proc)
             self.workers[key] = _Worker(proc, root.name, stack.pop_all(), time.monotonic() + TTL[key])
 

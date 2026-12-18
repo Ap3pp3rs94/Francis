@@ -108,8 +108,8 @@ class Session(pm.PrivateModel):
             return pm._spawn("bolt", path, self._address, embeddings=True)
         return pm._spawn("bolt", path, self._address, adapter=adapter(self.vector))
 
-    def _post(self, endpoint, **data):
-        client = pm._Connection(self._address, self._proc.pid, min(12, self._remaining()))
+    def _post(self, endpoint, *, _timeout=12, **data):
+        client = pm._Connection(self._address, self._proc.pid, min(_timeout, self._remaining()))
         try:
             client.request("POST", endpoint, json.dumps(data), {"Content-Type": "application/json"})
             response = client.getresponse()

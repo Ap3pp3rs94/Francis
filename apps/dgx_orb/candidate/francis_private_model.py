@@ -94,7 +94,7 @@ os.execv(sys.argv[2], sys.argv[2:])
 """
 
 
-def _spawn(key, path, address, *, embeddings=False, adapter=None):
+def _spawn(key, path, address, *, embeddings=False, adapter=None, skills=()):
     info = _ENGINE.lstat()
     if (
         not stat.S_ISREG(info.st_mode)
@@ -150,6 +150,19 @@ def _spawn(key, path, address, *, embeddings=False, adapter=None):
         with layer.open("xb") as stream:
             stream.write(adapter)
         args += ["--lora", str(layer), "--lora-init-without-apply"]
+    if skills:
+        if key != "bolt" or embeddings or adapter is not None or len(skills) > 6:
+            raise PrivateUnavailable("Invalid local skill set.")
+        layers = []
+        for index, raw in enumerate(skills):
+            if type(raw) is not bytes or not 0 < len(raw) <= 1048576:
+                raise PrivateUnavailable("Invalid local skill layer.")
+            layer = address.parent / f"skill-{index}.gguf"
+            with layer.open("xb") as stream:
+                stream.write(raw)
+            layers.append(f"{layer}:0")
+        # Only a constrained one-token request can opt in to a nonzero scale.
+        args += ["--lora-scaled", ",".join(layers), "--lora-init-without-apply"]
     if key == "flash":
         args += ["--lazy-mode", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
     env = {
@@ -169,6 +182,15 @@ def _spawn(key, path, address, *, embeddings=False, adapter=None):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+
+
+def _reply_spawn(key, path, address):
+    if key == "bolt":
+        import francis_weights
+
+        if layers := francis_weights.layers():
+            return _spawn(key, path, address, skills=layers)
+    return _spawn(key, path, address)
 
 
 def _stop(proc):
@@ -234,7 +256,7 @@ class PrivateModel:
             raise PrivateUnavailable("Could not start the private local model.") from None
 
     def _launch(self, path):
-        return _spawn(self.key, path, self._address)
+        return _reply_spawn(self.key, path, self._address)
 
     def __exit__(self, *exc):
         stack, self._stack = self._stack, None
@@ -298,6 +320,8 @@ class PrivateModel:
                 chat_template_kwargs={"enable_thinking": False},
                 **settings,
             )
+            if self.key == "bolt":
+                payload["lora"] = []
             body = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode()
             if len(body) > _LIMIT:
                 raise PrivateUnavailable("The private model request is too long.")

@@ -130,7 +130,8 @@ def active(registry, keys, rows, current):
             add(
                 key,
                 "model"
-                if key in ("local.nightly", "local.daytime", "local.continuous") or key.startswith("local.timing_")
+                if key in ("local.nightly", "local.daytime", "local.continuous")
+                or key.startswith(("local.timing_", "local.weight_"))
                 else None
                 if key in ("local.post_report", "local.system_review")
                 else "reply",

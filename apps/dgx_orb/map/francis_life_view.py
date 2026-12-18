@@ -117,6 +117,7 @@ class Snapshot:
     next_aim: str = ""
     next_subject: str = ""
     step: lessons.Step | None = None
+    weights: tuple = ()
 
     @property
     def active(self):
@@ -258,6 +259,9 @@ def _journal(update):
         items.append(panel.Line("hint", "Next window", data["next_local"] or "Due now", "CYAN"))
     items.extend(update.items)
     outlook = growth.read() if phase not in ("paused", "offline") else growth.Outlook()
+    weights = lessons.weight_results() if phase not in ("paused", "offline") else ()
+    if weights:
+        items.extend(weights[0][1])
     active = next((e for e in data["entries"] if e.get("active")), None)
     candidate = next((e for e in data["entries"] if outlook.target and e.get("source") == outlook.target), None)
     purpose = active.get("intent", "") if active and phase in state.PHASES else ""
@@ -349,6 +353,7 @@ def _journal(update):
         result=saved,
         briefs=briefs,
         outlook=outlook,
+        weights=weights,
         purpose=purpose,
         next_aim=next_aim,
         next_subject=next_subject,
@@ -535,6 +540,8 @@ class Feed(synapses.Feed):
             return (panel.Line("headline", "Brief no longer verified"),), False
         topic = lessons.topic(key)
         items = lessons.lines(current.outlook, topic, key) if topic else current.items
+        if topic and key == lessons.PREFIX + topic and (result := dict(current.weights).get(topic)):
+            items = (items[0], *result, *items[1:])
         step = current.step
         if step and (not topic or step.topic == topic):
             running = step.phase != "waiting"

@@ -526,6 +526,7 @@ def _prompt(
             "Your local journal and nightly practice can persist between chats. With permission you can choose a lesson, "
             "compare methods on private exercises and retain improvements for Auto. Regular practice leaves base weights unchanged. "
             "A separate timing adapter can help you decide when to speak up. Only a verified local timing record confirms its use. "
+            "With daily training enabled, you can train local Bolt adapters on synthetic requests to choose checks before replying. Only a verified result confirms a change. "
             "Never say you are limited to this session, or that practice is impossible. Only a verified record proves a plan or result. "
             "You have specific app controls, no general image or 3D generation or unrestricted file access in Reply. "
             f"\nThis Spark’s local clock reads {_local_clock()}. "
@@ -741,6 +742,21 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
                 applied=applied,
                 input_id=input_id,
             )
+            if (
+                choice.automatic
+                and choice.key == "bolt"
+                and not purpose
+                and not allowed
+                and not (extra or {}).get("question")
+                and not STOP.exists()
+            ):
+                from francis_weights import apply
+
+                if learned := apply(engine, body, history):
+                    topic, check = learned
+                    messages[0]["content"] += "\nBefore answering, check this if relevant. " + check
+                    if not applied:
+                        applied.append("lesson.apply." + topic)
             if re.search(
                 r"\b(?:atom|ventures?|business(?:es)?|revenue|paid product|portfolios?|trading|profit)\b", body, re.I
             ):

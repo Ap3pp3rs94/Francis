@@ -277,7 +277,7 @@ def exit_child():
     raise SystemExit(os.EX_TEMPFAIL)
 
 
-def _supervise(w, job, data, stamp):
+def _supervise(w, job, data, stamp, *, action="--timing-step", reader=None):
     python = w.watcher._PYTHON
     args = [
         python,
@@ -288,7 +288,7 @@ def _supervise(w, job, data, stamp):
         python,
         "-IB",
         str(w._HERE),
-        "--timing-step",
+        action,
         job,
         data["id"],
     ]
@@ -310,7 +310,7 @@ def _supervise(w, job, data, stamp):
             while child.poll() is None:
                 if time.monotonic() >= deadline or not _ready(w, stamp, job, running=True):
                     return None
-                current = read()
+                current = (reader or read)()
                 if not current or current["id"] != data["id"] or not nightly._always(nightly.read()):
                     return None
                 time.sleep(0.1)
