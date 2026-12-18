@@ -132,6 +132,9 @@ What is materially true now:
 
 ### 2026-12-18 17:40Z - Reliable handoff for practice suggestions
 
+Roadmap area:
+P3_GOVERNANCE, P8_MEMORY and P9_OBSERVABILITY on the DGX Orb
+
 The DGX Orb [coaching helper](../../apps/dgx_orb/self-direction.md#coaching-from-practice-scores)
 retries a busy practice lock for up to 375 ms of backoff. It checks the
 current permissions and ticket after acquiring the lock. Continued contention
@@ -144,8 +147,13 @@ Both Orb builds passed 719 checks across 81 suites and four scenario dry
 runs each. Tests covered revocation during contention, stale journal files
 and unconfirmed writes. In an isolated command-line check, two simultaneous
 submissions yielded one queued proposal and one refusal. The installed
-helper also confirmed a live proposal. Adoption still requires local
-testing. The earlier generic error did not identify its precise cause.
+helper also confirmed a live proposal.
+
+Remaining truthful gap:
+
+Adoption still requires local testing. The earlier generic error did not
+identify its precise cause. An interrupted handoff still needs a future
+scheduled check to verify the current state.
 
 ### 2026-12-18 16:51Z - Optional coaching from aggregate practice scores
 
