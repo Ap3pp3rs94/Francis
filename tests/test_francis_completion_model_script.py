@@ -9,6 +9,8 @@ import pytest
 
 from powershell_script_runner import run_powershell_script
 
+from francis.completion_model import completion_model_status_snapshot
+
 
 def _powershell() -> str:
     exe = shutil.which("powershell") or shutil.which("pwsh")
@@ -57,7 +59,9 @@ def test_francis_completion_model_status_projects_ledger_backed_loop_guard() -> 
     assert payload["stage17_status"]["writes_data"] is False
     assert payload["stage17_status"]["grants_execution_authority"] is False
     assert payload["stage17_status"]["grants_mutation_authority"] is False
-    assert payload["latest_ledger_entry"]["title"] == ("2026-07-24 - Stage 18 copy-creation runtime proof accepted")
+    # Both readers must identify the same current entry as new work ships.
+    assert payload["latest_ledger_entry"] == completion_model_status_snapshot()["latest_ledger_entry"]
+    assert payload["latest_ledger_entry"]["has_remaining_truthful_gap"] is True
     assert payload["stage17_status"]["latest_ledger_entry"]["title"] == (
         "2026-07-13 23:40Z - Stage 17 Capability Economy governed closure"
     )
@@ -375,6 +379,32 @@ def test_francis_completion_model_reports_stage17_artifact_reconstruction_eviden
     assert evidence["execution_authority"] is False
     assert evidence["memory_write"] is False
     assert evidence["selected_reconstruction_pack_ids"] == ["legacy.generated.capabilityoperatorreviewdecisionplugin"]
+
+
+def test_francis_completion_model_script_orders_updates_within_one_day(tmp_path: Path) -> None:
+    ledger = tmp_path / "ledger.md"
+    ledger.write_text(
+        """# Ledger
+
+### 2026-12-18 13:35Z - Live capabilities
+
+Remaining truthful gap:
+
+Some calls can finish between samples.
+
+### 2026-12-18 13:10Z - Nightly practice
+
+Remaining truthful gap:
+
+Observe the first overnight run.
+""",
+        encoding="utf-8",
+    )
+    result = _run_completion_model("-Mode", "Status", "-LedgerPath", str(ledger))
+    assert result.returncode == 0, result.stderr
+    latest = json.loads(result.stdout)["latest_ledger_entry"]
+    assert latest["title"] == "2026-12-18 13:35Z - Live capabilities"
+    assert latest["remaining_truthful_gap"] == "Some calls can finish between samples."
 
 
 def test_francis_completion_model_script_reads_wrapped_roadmap_area(tmp_path: Path) -> None:

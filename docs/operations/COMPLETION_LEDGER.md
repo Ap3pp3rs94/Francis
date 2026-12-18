@@ -130,18 +130,30 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
-### 2026-12-18 - Live capabilities on the main Orb map
+### 2026-12-18 13:35Z - Live capabilities on the main Orb map
+
+Roadmap area:
+P1_INTERFACE and P9_OBSERVABILITY on the DGX Orb
 
 The [main map](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)
 highlights capability groups in place and identifies running local calls and
-specific worker phases. Catalog use requires a current matching ID. Calls
-that finish between samples can go unseen. The public and customized builds
+specific worker phases. The public and customized builds
 each passed 565 checks and four scenario dry runs. Installed shell handlers
 passed control checks at six screen sizes. A real local reply in a disposable
 conversation showed preparation, inference and clearance on the renderer.
-The live map reopened after the supervised relaunch.
+The live map reopened after the supervised relaunch. A separate process
+check covered overlapping calls and clearance with the camera paused.
 
-### 2026-12-18 - Nightly practice from daily feedback
+Remaining truthful gap:
+
+Catalog entries need exact start and finish signals from their callers.
+Uninstrumented calls and operations that finish between samples can go
+unseen. A past success cannot establish current use.
+
+### 2026-12-18 13:10Z - Nightly practice from daily feedback
+
+Roadmap area:
+DGX Orb practice and morning delivery
 
 [Nightly practice](../../apps/dgx_orb/self-direction.md#nightly-practice)
 can select one of five skills from retained Auto feedback and dated forecast
@@ -150,7 +162,11 @@ one local morning report. Temporary inbox checks covered day boundaries,
 deleted replies, interruptions, repeat delivery and retention of proven
 methods. Both Orb configurations passed 543 checks and four scenario dry
 runs each. The recurring timer and its first eligible date were verified
-locally. The first full recurring overnight run remains unobserved.
+locally.
+
+Remaining truthful gap:
+
+The first full recurring overnight run remains unobserved.
 
 ### 2026-12-17 - Optional overnight correction practice
 
