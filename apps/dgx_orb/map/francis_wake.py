@@ -43,8 +43,8 @@ class Sampler:
                 return
             changed = False
             if now >= check:
-                # Every writer replaces or removes a file in this one directory.
-                stamp = _stamp(feed.reader.ROOT)
+                # Each writer atomically replaces or removes its own status.
+                stamp = (_stamp(feed.reader.ROOT), *(_stamp(p) for p in getattr(feed, "watch", ())))
                 changed = check > 0 and stamp != previous
                 previous = stamp
                 check = now + _CHECK

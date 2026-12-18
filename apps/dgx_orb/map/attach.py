@@ -13,9 +13,11 @@ SUPPORT = (
     HERE.parent / "candidate" / "francis_activity.py",
     HERE.parent / "candidate" / "francis_focus.py",
     HERE.parent / "candidate" / "francis_chat_state.py",
+    HERE.parent / "candidate" / "francis_direction.py",
     HERE.parent / "candidate" / "francis_journal_sources.py",
     HERE.parent / "candidate" / "francis_life_clock.py",
     HERE.parent / "candidate" / "francis_life_state.py",
+    HERE.parent / "candidate" / "francis_delivery.py",
     HERE / "francis_map_activity.py",
     HERE / "francis_live_panel.py",
     HERE / "francis_lanes.py",
@@ -24,6 +26,7 @@ SUPPORT = (
     HERE / "francis_compact_hook.py",
     HERE / "francis_wake.py",
     HERE / "francis_synapses.py",
+    HERE / "francis_overview.py",
     HERE / "francis_life_view.py",
 )
 
@@ -98,6 +101,22 @@ def integrate(text: str) -> str:
             raise ValueError(f"Unexpected or ambiguous renderer code in {scope or 'imports'}.")
     for _, anchor, before, after in HOOKS:
         text = text.replace(anchor, "\n".join(part for part in (before, anchor, after) if part))
+    replacements = {
+        "    _signal_snapshot=(nodes,graph.signals)\n    return nodes": "    _signal_snapshot=(nodes,graph.signals)\n"
+        "    _feed.observe(nodes,map_relationships(nodes))\n    return nodes",
+        "    return _sphere_world(signature)": "    return life_map.overview.fixed(_sphere_world(signature))",
+        "    return project_sphere(growth.emerging_world(sphere_world(nodes),growth_frame),w,h,angle,tilt,eye=eye)": "    return project_sphere(life_map.overview.emerging(growth.emerging_world,sphere_world(nodes),growth_frame),w,h,angle,tilt,eye=eye)",
+    }
+    for anchor, replacement in replacements.items():
+        if text.count(anchor) != 1:
+            raise ValueError("Unexpected projection or snapshot implementation.")
+        text = text.replace(anchor, replacement)
+    project = [s for s in tree.body if isinstance(s, ast.FunctionDef) and s.name == "project_sphere"]
+    if len(project) != 1 or ast.get_source_segment("\n".join(lines), project[0].body[-1]) != "return out":
+        raise ValueError("Unexpected map projection.")
+    # Replace only the return of project_sphere, never another helper returning out.
+    block = ast.get_source_segment("\n".join(lines), project[0])
+    text = text.replace(block, block.removesuffix("return out") + "return life_map.overview.orbit(world,out,w,h,angle)")
     # Both GPU and Cairo enumerate this same direct loop. Preserve the
     # original parent, capability and source checks for every other node.
     membership = '        if n.parent and (n.kind.startswith(("cap-", "structure"))'

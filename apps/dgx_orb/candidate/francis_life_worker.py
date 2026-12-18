@@ -115,10 +115,17 @@ def _run(life):
 
     watch = Watch(life)
     loop = GLib.MainLoop()
+    notify_after = 0.0
 
     def tick():
+        nonlocal notify_after
         try:
+            prior = watch.child
             delay = watch.poll(time.monotonic())
+            now = time.monotonic()
+            if not watch.child and not watch.sending and (prior or now >= notify_after) and _available(now):
+                notify_after = now + 60
+                life.announce()
         except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
             watch.cancel()
             delay = 30

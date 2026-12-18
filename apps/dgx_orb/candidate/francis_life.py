@@ -1,27 +1,36 @@
-"""One journal for real Orb records and conditional questions. Reviews have no tools."""
+"""One journal for verified records, model hypotheses and bounded private work."""
 
 import json
 import os
 import re
 import signal
+import sqlite3
 import time
 
 import francis_life_state as state
+import francis_journal_work as work
 import francis_models as models
 import francis_private_model as pm
+import francis_routes as routes
 from francis_warm import STOP
 
 _ERRORS = (*state._ERRORS, pm.PrivateUnavailable)
-_COMMAND = re.compile(r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|forget|time))?[.!?]?", re.I)
+_COMMAND = re.compile(
+    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|forget|time|work(?: on| off)?|archive|learning(?: forget)?))?[.!?]?",
+    re.I,
+)
 _ASK = re.compile(
-    r"(?:how (?:was|is) your day|what (?:did you do|have you done)(?: today| while i was away)?|"
+    r"(?:what (?:have you learned|did you learn)|how (?:was|is) your day|what (?:did you do|have you done)(?: today| while i was away)?|"
     r"(?:show me|what(?:'s| is) in|tell me about) your (?:life|(?:life )?journal)|"
     r"what (?:time|day) is it (?:for you|on your review clock)|what are you considering)[.!?]?",
     re.I,
 )
 _HELP = (
     "Use /journal for records and proposed checks, /life time for both clocks, /life next for an early review "
-    "of new evidence, /life pause or /life resume for background reviews, and /life forget to clear my proposals."
+    "of new evidence, /life pause or /life resume for background work, and /life forget to clear my proposals. "
+    "Use /life work on for ATOM public reads, local evidence checks and private files, /life work off to stop those "
+    "actions and /life work to see results. Use /life learning for verified lessons and preload timing. "
+    "Use /life archive to verify the latest encrypted copy."
 )
 _ROLE = (
     "You are Francis, a local AI assistant in an Orb. Stay strictly within the supplied record. "
@@ -56,7 +65,7 @@ def _ready(data):
 def due():
     try:
         data = state.read()
-        return _ready(data) and bool(state.candidates(data))
+        return _ready(data) and bool(work.pending(data) or state.candidates(data))
     except _ERRORS:
         return False
 
@@ -114,6 +123,175 @@ def _check(data, ticket, mode, deadline):
         raise ValueError
 
 
+def _prior_work(data, source):
+    """Match the most recent retained check on this subject, without importing any report prose."""
+    saved = [n for n in reversed(data["history"]) if n.get("work", {}).get("status") == "saved"]
+    if not saved or source["kind"] not in state.sources._FACT:
+        return None
+    subjects = {}
+    rows = state.sources._reviews(subjects=subjects)
+    subject = subjects.get(source["key"])
+    if not subject or source not in rows:
+        return None
+    related = {state.version(row): row for row in rows if row != source and subjects.get(row["key"]) == subject}
+    for note in saved:
+        row = related.get(note["source"])
+        result = note["work"]
+        if not row or not state.work_file(result):
+            continue
+        finding = _finding(row, result, source)
+        if finding:
+            return finding, note
+    return None
+
+
+def _finding(row, result, source):
+    # Reconstruct only a fixed, narrowly scoped observation. Never send
+    # identifiers, file names, proposals or user-controlled text to the model.
+    observed = result["observed"]
+    if result["artifact"].startswith("atom-access-"):
+        old, new = work._NOTICE.search(row["fact"]), work._NOTICE.search(source["fact"])
+        if not old or not new or old[1] != new[1]:
+            return None
+        if observed.startswith(f"The homepage still lists {old[1]} as closed."):
+            finding = "The earlier public wording still indicated closure. Actual access was not tested."
+        elif observed.startswith("The homepage did not confirm the previous closure."):
+            finding = "A past wording check could not confirm closure. Actual access was not tested."
+        else:
+            return None
+    elif result["artifact"].startswith("review-"):
+        match = re.fullmatch(r"Local forecast comparison · (confirmed|missed|pending|inconclusive)\.", observed)
+        if match:
+            finding = "An earlier forecast comparison was " + match[1] + "."
+        elif observed == "The current local records still identify the same subject.":
+            finding = "A prior check still found the subject on the shortlist. The underlying test was unresolved."
+        elif observed == "The earlier subject was absent from the current shortlist.":
+            finding = "A prior check did not find the subject on the shortlist. Resolution was not established."
+        else:
+            return None
+    else:
+        return None
+    return finding
+
+
+def lessons(body=None):
+    """A historical lesson is admissible only while the source and original work still agree."""
+    if body is not None and not re.search(r"\bATOM\b", body, re.I):
+        return []
+    try:
+        data = state.read()
+        if not data or not data["work_enabled"] or data["paused_at"] or STOP.exists():
+            return []
+        saved = [n for n in reversed(data["history"]) if n.get("work", {}).get("status") == "saved"]
+        if not saved:
+            return []
+        rows = {state.version(r): r for r in state.sources._reviews()}
+        findings = []
+        for note in saved:
+            row = rows.get(note["source"])
+            if not row or not state.work_file(note["work"]):
+                continue
+            subject = next((label for label in state.sources._TOPICS.values() if label in row["fact"]), None)
+            if not subject or (body is not None and "ATOM" not in subject):
+                continue
+            if body is not None and not note["work"]["artifact"].startswith("atom-access-"):
+                continue
+            if lesson := _finding(row, note["work"], row):
+                topic = work._NOTICE.search(row["fact"])
+                title = "ATOM " + topic[1] if topic else subject
+                if body is not None and topic and topic[1] != "signup" and topic[1] not in body.lower():
+                    continue
+                summary = title + " · " + lesson
+                if summary not in findings:
+                    findings.append(summary)
+                if body is not None or len(findings) >= 3:
+                    break
+        return findings
+    except _ERRORS:
+        return []
+
+
+def grounding(body):
+    rows = lessons(body)
+    return (
+        ("\nEarlier verified work, historical only. Recheck before claiming any current status. " + " ".join(rows))
+        if rows
+        else ""
+    )
+
+
+def _update(row, item):
+    """Only code-defined observations can enter the owner's local Reply inbox."""
+    finding = _finding(row, item, row)
+    if not finding:
+        if row["kind"] == "goal" and item["artifact"].startswith("goal-") and work.goals.worksheet(row):
+            return "I saved a private first experiment with a success test. There’s no result yet."
+        return ""
+    if item["artifact"].startswith("atom-access-"):
+        topic = work._NOTICE.search(row["fact"])[1]
+        if item["observed"].startswith("The homepage still lists"):
+            return f"I checked ATOM’s homepage. It still lists {topic} as closed. I couldn’t confirm why. I saved a private access brief."
+        return f"I checked ATOM’s homepage. It didn’t confirm the earlier {topic} closure. Actual access is still unverified."
+    if "pending" in finding or "inconclusive" in finding:
+        return ""
+    subject = next((s for s in state.sources._TOPICS.values() if s in row["fact"]), "a private review")
+    return "I checked " + subject + ". " + finding
+
+
+def announce():
+    """Post new findings once, locally. Never answer an outstanding question or replay old work."""
+    from francis_initiative import Initiative, _quiet
+    from orb_message_store import OrbMessages
+
+    try:
+        data = state.read()
+        if not data or not data["work_enabled"] or data["paused_at"] or STOP.exists() or state.current(data):
+            return False
+        saved = next((n for n in reversed(data["history"]) if n.get("work", {}).get("status") == "saved"), None)
+        if not saved or data.get("announced") == saved["work"]["digest"]:
+            return False
+        item = saved["work"]
+        path = state.work_file(item)
+        now = time.time()
+        if not path or not 0 <= now - path.stat().st_mtime < 86400:
+            return False
+        chat = state.sources.CHAT
+        state.sources._snapshot(chat)
+        settings = Initiative(chat.parent)
+        prefs = settings.prefs
+        if settings.error or not prefs.chat_context or prefs.muted or now < prefs.snoozed_until or _quiet(prefs, now):
+            return False
+        row = next((r for r in state.sources.read() if state.version(r) == saved["source"]), None)
+        if not row or not (message := _update(row, item)):
+            return False
+        message += " Open Life journal on the map or ask me what I learned."
+        inbox = OrbMessages(chat.parent.parent)
+        if inbox.file != chat:
+            return False
+        with inbox._transaction() as db:
+            if (
+                inbox._open_question(db)
+                or db.execute("SELECT 1 FROM message WHERE status='sending' LIMIT 1").fetchone()
+            ):
+                return False
+            duplicate = db.execute(
+                "SELECT 1 FROM message WHERE author='Francis' AND reply_to IS NULL AND body=? LIMIT 1", (message,)
+            ).fetchone()
+            with state.edit() as latest:
+                if latest != data or STOP.exists() or not state.work_file(item):
+                    raise ValueError
+                if not duplicate:
+                    inbox._append(db, "Francis", message)
+                latest["announced"] = item["digest"]
+        return not duplicate
+    except (*_ERRORS, sqlite3.Error, RuntimeError):
+        return False
+
+
+def _same(left, right):
+    return re.findall(r"\w+", left.casefold()) == re.findall(r"\w+", right.casefold())
+
+
 def _perform(ticket, mode, deadline, source):
     evidence = dict(verified_completed_work=source["fact"])
     if source["outcome"]:
@@ -126,6 +304,10 @@ def _perform(ticket, mode, deadline, source):
     with pm.PrivateModel(ticket["engine"], deadline) as model:
         with state.edit() as data:
             _check(data, ticket, mode, deadline)
+            prior = _prior_work(data, source)
+            if prior:
+                evidence["prior_verified_work"] = prior[0]
+                evidence["scope"] = "This is historical context only. Seek an independent signal beyond that check."
             ticket = data["turn"] = dict(ticket, phase="choosing")
         question = _generate(
             model,
@@ -142,6 +324,8 @@ def _perform(ticket, mode, deadline, source):
             raise ValueError
         with state.edit() as data:
             _check(data, ticket, mode, deadline)
+            if prior and (_same(question, prior[1]["possibility"]) or _prior_work(data, source) != prior):
+                raise ValueError
             ticket = data["turn"] = dict(ticket, phase="reflecting")
         check = _generate(
             model,
@@ -158,7 +342,9 @@ def _perform(ticket, mode, deadline, source):
             raise ValueError
     with state.edit() as data:
         _check(data, ticket, mode, deadline)
-        if source not in state.candidates(data):
+        if source not in state.candidates(data) or (
+            prior and (_same(check, prior[1]["check"]) or _prior_work(data, source) != prior)
+        ):
             raise ValueError
         now = time.time()
         entry = dict(source=state.version(source), engine=ticket["engine"], at=now, possibility=question, check=check)
@@ -174,6 +360,9 @@ def step():
     prior = signal.signal(signal.SIGTERM, _interrupt)
     ticket = None
     try:
+        data = state.read()
+        if _ready(data) and (row := work.pending(data)):
+            return work.run(row)
         mode = models.read("mode")
         key = "qwen" if mode == "auto" else mode
         if key not in pm.MIN_MIB or pm._available() < pm.MIN_MIB[key] + 12288:
@@ -188,8 +377,11 @@ def step():
             source = next(iter(state.candidates(data)), None)
             if source is None:
                 raise ValueError
-        _perform(ticket, mode, time.monotonic() + 110, source)
+        deadline = time.monotonic() + 110
+        _perform(ticket, mode, deadline, source)
         ticket = None
+        if time.monotonic() + 9 < deadline and work.pending(state.read()) == source:
+            work.run(source)
         return True
     except _ERRORS:
         return False
@@ -221,6 +413,13 @@ def _entry(row):
         parts.append(row["outcome"])
     if row["possibility"]:
         parts.extend((f"What if · {row['reviewed']}", row["possibility"], f"Proposed check · {row['check']}"))
+    if item := row.get("work"):
+        parts.extend((f"Work · {item['when']} · {item['status']}", item["plan"], "Expected · " + item["expected"]))
+        for key, label in (("observed", "Observed"), ("verdict", "Finding"), ("next", "Next step")):
+            if item[key]:
+                parts.append(f"{label} · {item[key]}")
+        if item["artifact"]:
+            parts.append("Saved privately · " + str(state.ROOT / "work" / item["artifact"]))
     return "\n".join(parts)
 
 
@@ -234,20 +433,32 @@ def handle(text):
     try:
         if command == "help":
             return _HELP
+        if command == "archive":
+            return work.archive.summary()
+        if command in ("learning", "learning forget") or "learn" in text.lower():
+            if command == "learning forget":
+                return routes.forget()
+            return "\n".join([routes.summary(), *lessons()])
         if command != "start" and not state.read():
             return "My journal is not running. Use /life start to enable reviews of recorded work."
-        if command in ("pause", "resume", "start", "next", "forget"):
+        if command in ("pause", "resume", "start", "next", "forget", "work on", "work off"):
             with state.edit() as data:
                 if command == "forget":
                     state.set_paused(data, True)
-                    data.update(history=[], slot=-1, turn=None)
-                    return "I cleared my proposals and paused reviews. Original Reply and judgment records remain."
-                if command == "next":
+                    data.update(history=[], slot=-1, turn=None, work_enabled=False)
+                    return "I cleared my proposals and paused reviews. Original records and saved private files remain."
+                if command in ("work on", "work off"):
+                    if command == "work on" and not data["work_enabled"]:
+                        data["slot"] = -1
+                    data["work_enabled"] = command == "work on"
+                    if not data["work_enabled"] and data["turn"] and data["turn"]["phase"] in state.WORK_PHASES:
+                        data["turn"] = None
+                elif command == "next":
                     if data["paused_at"]:
                         return "My reviews are paused. Use /life resume first."
                     if state.current(data):
                         return "I’m already reviewing a record."
-                    if not state.candidates(data):
+                    if not (work.pending(data) or state.candidates(data)):
                         return "I don’t have new evidence to review."
                     data["slot"] = -1
                 else:
@@ -262,10 +473,13 @@ def handle(text):
         )
         if command == "time":
             return title
+        title += "\nPrivate work · " + ("enabled" if view["work_enabled"] else "off")
         pages = [title]
         if "while i was away" in text.lower():
             pages.append("I don’t know when you left. These are the retained records I can verify.")
         for row in view["entries"]:
+            if command == "work" and not row.get("work"):
+                continue
             if ("today" in text.lower() or "your day" in text.lower()) and row["date"] != time.strftime("%Y-%m-%d"):
                 continue
             page = _entry(row)
@@ -273,7 +487,9 @@ def handle(text):
                 break
             pages.append(page)
         if len(pages) == 1:
-            pages.append("I can’t verify any retained records yet.")
+            pages.append(
+                "No verified work to show yet." if command == "work" else "I can’t verify any retained records yet."
+            )
         return "\n\n".join(pages)
     except _ERRORS:
         return "I can’t verify my journal right now."

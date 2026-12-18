@@ -13,6 +13,10 @@ Start in Reply with **“What are you trying to accomplish?”** Francis can cho
 
 ## Live activity on the map
 
+The two moons on the main map are **Live activity** and **Life journal**. They follow the map clock. Pause holds their positions while status readings continue. Select a moon to inspect it. The compact Orb carries the same active steps across a view change. A phase change shifts its mark once. The mark clears when the step ends or the reading expires.
+
+**Green** follows a current connection. **Amber** briefly highlights a newly observed link, including a private brief joining the journal. A new link can represent a recorded event, a declared relationship or a shared topic. It establishes no execution or causal relationship. The first complete reading establishes a baseline. Changing the camera, reopening a view or refreshing a heartbeat never creates a new link. Where space allows, the Connections panel names the active and new paths and shows rollout status. The underlying graph continues to show paths when the panel would cover controls.
+
 Open the main map and select **Find → Live activity** or click the activity strip. The highlighted branch leads from Francis to six kinds of work. Choose a tab or double-click a point to follow it. Select **‹ All** to return to the overview. With a smaller display, you can also use **Find → All** and search for `lane reply` or `lane business`.
 
 | Map point | What lights it up |
@@ -36,9 +40,9 @@ The links show how activities are grouped. They do not imply that one caused ano
 
 The branch follows the visible map as you rotate, pan or zoom. A background worker checks the activity directory timestamp about every 40 milliseconds while visible. It reads the feed on a change and at least every quarter second for expiry, even while rotation is paused. The other sources retain their regular snapshot cadence. Very short steps can finish between samples. The display never holds a finished job open to make it visible. Use `/judgment history` or `/judgment predictions` in Reply for past results.
 
-Direct map questions can check the current point even when automatic context is off. Reply uses a same-user Linux socket. The renderer sends only a fixed category and renderer revision on request. The map shares no point title, identifier, coordinates or screen content. The normal local Reply transcript includes the exchange. Later model prompts skip the direct lookup so a past selection cannot stand in for the current one.
+Direct map questions can check the current point even when automatic context is off. Reply uses a same-user Linux socket. On request the renderer sends its revision and either a fixed category or a revision-specific comparison token for a verified brief. Reply checks the original record and file again. No title, raw node key, path, coordinates or screen content travels on this channel. The normal local Reply transcript includes the exchange. Later model prompts skip the direct lookup so a past selection cannot stand in for the current one.
 
-The local feed at `~/.local/share/francis/activity` contains fixed activity codes, engine names, broad topics, review numbers, process identifiers and timing. It excludes messages, tool arguments, amounts, customer records and model prose. The map only displays current work. It ignores recent outcomes still kept in local storage, signals from earlier boots, inactive processes and active signals older than 150 seconds.
+The local feed at `~/.local/share/francis/activity` contains fixed activity codes, engine names, broad topics, review numbers, process identifiers and timing. It excludes messages, tool arguments, amounts, customer records and model prose. Live activity ignores completed steps, earlier boots, inactive processes and signals older than 150 seconds. Saved results and verified software revisions are labeled separately.
 
 ## Life journal
 
@@ -49,7 +53,12 @@ Open **Map → Find → Life journal** or ask **“How was your day?”** in Rep
 | Recorded | A completed exchange or saved review that Francis can still verify |
 | Outcome | A recorded forecast result or a report from you, when available |
 | What if | A conditional question from a local model, shown with its real review time |
-| Proposed check | One way to investigate the question. The journal cannot execute it. |
+| Proposed check | A suggestion from a model. Only fixed, enabled checks can run. |
+| Local work | A planned check, its expected and observed result, and a private brief if saving was verified |
+
+With **/life work on**, Francis can compare a dated access notice with the public ATOM homepage, recheck a saved local assessment or forecast, or turn an active Reply goal into a private experiment worksheet. He records expectations first. The worker checks the source again before saving a file. It never dispatches model text as instructions. Public checks use a fixed homepage and allow at most one attempt per 24 real hours. No signup, account access, order, trade, publication or customer message is part of this worker.
+
+The four most recent verifiable briefs can appear as individual connections to Life journal. Select one and ask **“What am I looking at?”** in Reply. When the source disappears or a file changes, its result drops out of the verified view. After a new finding, the worker can post a short message directly to your local Reply inbox without a prompt. It checks the context setting, mute, snooze, quiet hours, pending questions and active sends. It skips repeated text and checks the newest saved result for up to a day. An unchanged result or a pending prediction may produce no message.
 
 Only the review clock runs at **7×**. In 24 real hours it covers seven review days. Francis checks for new evidence up to four times per review day while the Orb is running and quiet. Empty windows and time away produce no synthetic events. The next window indicates an opportunity. Sending a chat interrupts a review.
 
@@ -60,13 +69,23 @@ Ask **“What time is it?”** for the local clock on the Spark. It also supplie
 | `/life start` | Enable the journal after installing the [local worker](README.md#life-journal) |
 | `/journal`, `/life` or `/life journal` | Check retained records and proposals |
 | `/life time` | Compare the local and review clocks |
+| `/life work on`, `/life work off` or `/life work` | Enable private work, stop it or read the results |
+| `/life learning` or “What did you learn?” | See retained lessons and measured automatic preload outcomes |
+| `/life learning forget` | Clear the local preload samples |
+| `/life archive` | Recheck the encrypted copy of the latest saved brief |
 | `/life next` | Request an earlier review if there’s new evidence |
 | `/life pause` or `/life resume` | Freeze or continue the review clock and background work |
-| `/life forget` | Clear the proposed checks and pause reviews. The source records remain. |
+| `/life forget` | Clear the proposed checks and pause reviews. Source records, saved briefs, recovery records and encrypted copies remain. |
 
-The journal reads up to eight eligible completed exchanges from the newest 256 Reply messages and up to twelve saved judgment entries. It groups matching summaries and shows dated reviews first. The journal reader uses fixed descriptions. Message text and identifying details stay out of its output. A generic exchange alone cannot support a new hypothesis. A changed outcome or missing source invalidates an earlier proposal. The map can take a second to pick up a change.
+The journal reads up to eight eligible completed exchanges from the newest 256 Reply messages and up to twelve saved judgment entries. It groups matching summaries and shows dated reviews first. The journal reader uses fixed descriptions. An experiment worksheet can include a retained goal and its correction. It stays private. A generic exchange alone cannot support a new hypothesis. A changed outcome or missing source invalidates an earlier proposal. The map can take a second to pick up a change.
 
 The worker uses Qwen in automatic mode and respects manual model selection. All local models share the same journal. Its private index at `~/.local/share/francis/life-journal` holds at most 24 proposals with source fingerprints and timing. The review process has no desktop tools or financial connection. It does not train model weights or create a biography.
+
+### How verified work shapes later decisions
+
+With private work enabled, a fresh review can reuse a verified finding on the same subject. It compares the proposed question and check against the previous ones. When ordinary chat context is enabled, a relevant ATOM question can use a bounded historical finding across model switches. A past observation cannot establish present availability.
+
+The automatic preload predictor keeps up to 64 local timing samples and hashed turn references. It checks that both turns remain complete and adjacent in the same Reply session within two minutes. Three or more matching transitions with at least three quarters of the recent votes can change whether the alternate model is prepared. A manual selection still wins. The measurements cover preparation and prediction matches. They cannot by themselves establish a speed improvement.
 
 ## Independent judgment
 

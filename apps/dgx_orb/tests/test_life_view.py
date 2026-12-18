@@ -17,6 +17,14 @@ Node = namedtuple("Node", "key parent title detail kind source", defaults=(None,
 RECT = (107, 52, 336, 245)
 REV = "012345abcdef"
 CLOCK = dict(local_time="Thu · 10:45 pm CST", sim_day=6, sim_time="11:45 pm", next_local="Thu · 10:47 pm CST")
+DELIVERY = dict(
+    active="",
+    installed="0b1234abcde0",
+    pushed="ca1234def801",
+    renderer="ad0123ef6522",
+    status="Tests passed",
+    when="Dec 17 · 21:03 CST",
+)
 LATEST = dict(
     date="Dec 17 · 10:00 pm CST",
     fact="I reviewed the latest measurements.",
@@ -26,6 +34,16 @@ LATEST = dict(
     reviewed="Dec 17 · 10:31 pm CST",
 )
 EARLIER = dict(date="2026-12-16", fact="I recorded a baseline.", outcome="", possibility="", check="")
+WORK = dict(
+    status="saved",
+    plan="Count the available timings.",
+    expected="Both request sizes have timings.",
+    observed="Only one request size has a recorded timing.",
+    verdict="The records cannot establish a difference.",
+    artifact="timing-notes.md",
+    when="Dec 17 · 10:33 pm CST",
+    next="Collect a matched pair of timings.",
+)
 
 
 def sample(phase, *entries):
@@ -36,6 +54,7 @@ class LifeView(unittest.TestCase):
     def setUp(self):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.reader = self.enterContext(patch.object(life.state, "view", return_value=None))
+        self.delivery = self.enterContext(patch.object(life.delivery, "read", return_value=None))
         self.enterContext(patch.object(life.panel.activity, "ROOT", tmp / "work"))
         self.now = 100
         self.enterContext(patch.object(life.time, "monotonic", side_effect=lambda: self.now))
@@ -61,6 +80,97 @@ class LifeView(unittest.TestCase):
     def show(self, selected=life.KEY):
         self.feed.present(Mock(), 1280, 800, self.frame, (8, -4), selected, Mock(), Node)
 
+    def rollout(self, **fields):
+        self.now += 0.1
+        self.delivery.return_value = DELIVERY | fields
+        self.feed._refresh()
+
+    def strip(self):
+        ui = Mock()
+        self.feed.paint(Mock(), 1680, 1050, ui)
+        return [call.args[3] for call in ui.label.call_args_list]
+
+    def test_verified_revisions_are_quiet_and_visible_without_a_journal(self):
+        self.rollout()
+        current, power = self.feed._reading()
+        self.assertEqual((current.active, power, current.phase, current.stage), (False, 0, "", ""))
+        self.assertEqual(self.strip(), ["QUIET", "No active work"])
+        view, active = self.feed._details(None)
+        self.assertFalse(active)
+        report = self.feed.inspect(life.KEY)[1]
+        self.assertIn("Journal unavailable", report)
+        self.assertIn("CODE UPDATE  " + DELIVERY["when"], report)
+        self.assertIn("Tests passed", report)
+        for key in ("installed", "pushed", "renderer"):
+            self.assertEqual(getattr(current, key), DELIVERY[key])
+            self.assertIn(key.title() + "  " + DELIVERY[key], report)
+            self.assertIn(DELIVERY[key], [line.note for line in view.items])
+        self.assertNotIn("CODE UPDATE", str(self.feed._details("reply")))
+        self.rollout(status="Push failed", installed="", renderer="")
+        current, power = self.feed._reading()
+        self.assertEqual((current.status, current.installed, current.renderer, power), ("Push failed", "", "", 0))
+        self.assertEqual(current.pushed, DELIVERY["pushed"])
+        self.assertNotIn("Installed", str(self.feed.inspect(life.KEY)))
+
+    def test_real_updates_light_on_transitions_without_replaying_results(self):
+        self.rollout()
+        with patch.object(life.work.graph, "_light") as light:
+            for stage in ("Testing", "Installing", "Verifying", "Pushing", "Checking GitHub"):
+                self.rollout(active=stage, status="")
+                light.reset_mock()
+                self.show()
+                self.assertEqual([c.args[3] for c in light.call_args_list], [13])
+                self.assertEqual(self.strip(), ["UPDATE", stage])
+                self.assertIn(stage, self.feed.inspect(life.KEY)[1])
+                self.assertIn(stage, [line.text for line in self.feed._details(None)[0].items])
+                self.now += 1
+                self.rollout(active=stage, status="")
+                self.assertEqual(self.feed._reading()[1], 0)
+            self.rollout(status="GitHub confirmed")
+            light.reset_mock()
+            self.show()
+            light.assert_not_called()
+            self.assertEqual(self.strip(), ["QUIET", "No active work"])
+
+    def test_parallel_work_has_independent_live_signals_and_keeps_real_lane_priority(self):
+        self.reader.return_value = sample("reflecting", LATEST)
+        self.rollout(active="Testing", status="")
+        current, _ = self.feed._reading()
+        self.assertEqual(current.signals, ("Testing", "reflecting"))
+        self.assertEqual(current.engine, "qwen")
+        self.assertEqual(self.strip(), ["UPDATE", "Testing"])
+        self.assertIn("Reflecting · Qwen", str(self.feed.inspect(life.KEY)))
+        life.panel.activity.emit("reply", "thinking", engine="bolt")
+        self.rollout(active="Testing", status="")
+        self.assertEqual(self.strip()[0], "LIVE")
+        life.panel.activity.emit("reply", "complete")
+        self.rollout()
+        current, power = self.feed._reading()
+        self.assertEqual((current.signals, power), (("", "reflecting"), 0))
+        self.assertEqual(self.strip(), ["JOURNAL", "Reflecting"])
+        self.delivery.side_effect = OSError
+        self.update("writing", LATEST)
+        self.assertEqual(self.strip(), ["JOURNAL", "Writing"])
+        self.assertNotIn("CODE UPDATE", str(self.feed.inspect(life.KEY)))
+
+    def test_stale_or_unknown_updates_drop_out_and_paint_does_not_read_files(self):
+        self.reader.side_effect = OSError
+        self.rollout(active="unexpected", status="")
+        self.assertEqual(self.feed._reading(), (None, 0))
+        self.rollout(active="Pushing", status="", pushed="not-a-revision")
+        self.delivery.side_effect = AssertionError
+        self.show()
+        self.assertEqual(self.strip(), ["UPDATE", "Pushing"])
+        self.assertNotIn("not-a-revision", str(self.feed.inspect(life.KEY)))
+        self.now += life.work.strip.STALE + 1
+        self.assertFalse(self.feed._life_content()[1])
+        self.assertNotIn("CODE UPDATE", str(self.feed._details(None)))
+        self.delivery.side_effect = None
+        self.rollout(active="Pushing", status="")
+        self.assertEqual(self.feed._reading()[1], 0)
+        self.rollout(status="Progress unavailable")
+        self.assertEqual(self.strip(), ["QUIET", "No active work"])
+
     def test_stable_search_and_recorded_entries_are_read_only(self):
         nodes = self.frame["nodes"]
         node = nodes[-1]
@@ -84,7 +194,7 @@ class LifeView(unittest.TestCase):
                 "Outcome · " + LATEST["outcome"],
                 "WHAT IF  " + LATEST["reviewed"],
                 LATEST["possibility"],
-                "PROPOSED CHECK  Not run",
+                "PROPOSED CHECK",
                 LATEST["check"],
                 "RECORDED  " + EARLIER["date"],
                 EARLIER["fact"],
@@ -101,7 +211,7 @@ class LifeView(unittest.TestCase):
         self.assertEqual(rows.count("RECORDED  Time unavailable"), 2)
         self.assertEqual(rows[-1], "Measurement 1")
         self.assertEqual(rows.count("WHAT IF"), 1)
-        self.assertEqual(rows.count("PROPOSED CHECK  Not run"), 1)
+        self.assertEqual(rows.count("PROPOSED CHECK"), 1)
         self.assertEqual(sum(row.startswith("Outcome") for row in rows), 1)
 
     def test_no_journal_and_empty_journal_are_distinct(self):
@@ -113,6 +223,100 @@ class LifeView(unittest.TestCase):
         self.feed._refresh()
         self.assertEqual(self.feed.inspect(life.KEY)[1], ["Journal unavailable"])
         self.assertFalse(self.feed._life_content()[1])
+
+    def test_proposal_and_local_evidence_stay_distinct_even_after_saving(self):
+        self.update("waiting", dict(LATEST, work=WORK))
+        rows = self.feed.inspect(life.KEY)[1]
+        self.assertEqual(
+            rows[rows.index("PROPOSED CHECK") :],
+            [
+                "PROPOSED CHECK",
+                LATEST["check"],
+                "LOCAL WORK  " + WORK["when"],
+                "Plan · " + WORK["plan"] + "  Saved privately",
+                "Expected · " + WORK["expected"],
+                "Observed · " + WORK["observed"],
+                "Finding · " + WORK["verdict"],
+                "Private file · " + WORK["artifact"],
+                "Suggested next · " + WORK["next"],
+            ],
+        )
+        self.assertNotIn("Not run", str(rows))
+        self.assertNotIn("Verified", str(rows))
+        summary, active = self.feed._details(None)
+        self.assertFalse(active)
+        self.assertEqual(summary.items[-2].text, "LOCAL RESULT")
+        self.assertEqual(summary.items[-2].note, WORK["when"])
+        self.assertEqual(summary.items[-1].text, WORK["observed"])
+        for key in ("plan", "expected", "verdict", "artifact", "next"):
+            self.assertNotIn(WORK[key], str(summary))
+
+    def test_partial_or_planned_work_cannot_claim_completion_or_light_the_map(self):
+        for status, label in (("planned", "Planned"), ("checking", "Check started"), ("incomplete", "Incomplete")):
+            with self.subTest(status=status):
+                self.update("paused", dict(LATEST, work=dict(WORK, status=status)))
+                rows = self.feed.inspect(life.KEY)[1]
+                self.assertIn(label, str(rows))
+                self.assertNotIn("Saved privately", str(rows))
+                self.assertNotIn(WORK["artifact"], str(rows))
+                self.assertEqual(("Partial observation · " + WORK["observed"]) in rows, status != "planned")
+                if status == "planned":
+                    self.assertNotIn(WORK["verdict"], str(rows))
+                self.assertNotIn("LOCAL RESULT", str(self.feed._details(None)))
+                self.assertFalse(self.feed._life_content()[1])
+                with patch.object(life.work.graph, "_light") as light:
+                    self.show()
+                    light.assert_not_called()
+
+    def test_optional_fields_private_paths_and_missing_evidence(self):
+        for action in (None, [], {}, {"status": "other"}, {"status": ["saved"]}):
+            self.update("offline", dict(LATEST, work=action))
+            rows = self.feed.inspect(life.KEY)[1]
+            self.assertNotIn("LOCAL WORK", str(rows))
+            self.assertIn(LATEST["fact"], rows)
+        self.update("waiting", dict(LATEST, work=dict.fromkeys(WORK, "") | {"status": "verified"}))
+        rows = self.feed.inspect(life.KEY)[1]
+        self.assertIn("Status  No observation", rows)
+        self.assertNotIn("Evidence verified", str(rows))
+        self.assertNotIn("LOCAL RESULT", str(self.feed._details(None)))
+        self.update("waiting", dict(LATEST, work=dict(WORK, artifact="private/folder/brief.md")))
+        rows = self.feed.inspect(life.KEY)[1]
+        self.assertIn("Private file · brief.md", rows)
+        self.assertNotIn("private/folder", str(rows))
+        self.update("waiting", dict(LATEST, work=dict(WORK, artifact="https://example.test/brief.md")))
+        self.assertNotIn("brief.md", str(self.feed.inspect(life.KEY)))
+
+    def test_overview_has_one_bounded_result_then_clears_when_the_sample_expires(self):
+        action = dict(WORK, status="verified", observed="One sample. " * 30)
+        self.update("waiting", LATEST, dict(EARLIER, work=action), dict(EARLIER, work=WORK))
+        rows = self.feed.inspect(life.KEY)[1]
+        self.assertIn("Evidence verified", str(rows))
+        self.assertEqual(sum(row.startswith("LOCAL WORK") for row in rows), 2)
+        view, active = self.feed._details(None)
+        self.assertFalse(active)
+        self.assertEqual([line.text for line in view.items].count("LOCAL RESULT"), 1)
+        self.assertLessEqual(len(view.items[-1].text), 112)
+        self.assertTrue(view.items[-1].text.endswith("…"))
+        self.now += life.work.strip.STALE + 1
+        self.assertNotIn("LOCAL RESULT", str(self.feed._details(None)))
+        self.assertEqual(self.feed.inspect(life.KEY)[1], ["Journal unavailable"])
+
+    def test_live_work_phases_only_light_while_verified_by_the_sampler(self):
+        self.update("waiting")
+        for phase in ("rehearsing", "checking", "verifying", "writing"):
+            with self.subTest(phase=phase):
+                self.update(phase, LATEST)
+                ui = Mock()
+                with patch.object(life.work.graph, "_light") as light:
+                    self.show()
+                    self.assertEqual([call.args[3] for call in light.call_args_list], [4.25, 13, 13])
+                self.feed.paint(Mock(), 1680, 1050, ui)
+                self.assertEqual([call.args[3] for call in ui.label.call_args_list], ["JOURNAL", phase.title()])
+                self.assertIn("Status  " + phase.title() + " · Qwen", self.feed.inspect(life.KEY)[1])
+        self.now += life.work.strip.STALE + 1
+        with patch.object(life.work.graph, "_light") as light:
+            self.show()
+            light.assert_not_called()
 
     def test_hot_reload_and_focus_share_only_the_committed_category(self):
         focus = life.synapses.francis_focus

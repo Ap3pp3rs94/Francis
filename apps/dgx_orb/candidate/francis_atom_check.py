@@ -54,9 +54,10 @@ class _PublicText(HTMLParser):
         if not self.ignore:
             self.parts.append(re.sub(r"\s+", " ", data))
 
-    def statements(self):
+    def statements(self, *, keep_questions=False):
         text = "".join(self.parts).casefold().replace("‑", "-")
-        return [" ".join(s.split()) for s in re.split(r"\n+|[.?!]+(?=\s|$)", text) if s.strip()]
+        boundary = r"\n+|[.!]+(?=\s|$)" if keep_questions else r"\n+|[.?!]+(?=\s|$)"
+        return [" ".join(s.split()) for s in re.split(boundary, text) if s.strip()]
 
 
 _CLOSED = {
@@ -72,8 +73,31 @@ _CONFLICT = {
 }
 
 
+# Require an explicit present-tense notice. A missing notice cannot establish availability.
+_SITE = r"(?:atom|(?:this |the |our )?(?:site|website|service|application))"
+_MAINTENANCE = re.compile(
+    rf"(?:(?:{_SITE} is |we are |we['’]re )?(?:temporarily |currently )?"
+    r"(?:under|undergoing|performing|down for|offline for) (?:scheduled |routine |planned )?maintenance"
+    r"|(?:scheduled )?maintenance (?:is )?(?:currently )?in progress"
+    rf"|(?:{_SITE} is (?:currently )?in )?maintenance mode)"
+)
+_SERVICE_ERROR = re.compile(
+    rf"(?:{_SITE} is (?:temporarily |currently )?unavailable"
+    r"|(?:http (?:error )?|error )5(?:00|02|03|04)"
+    r"|(?:(?:http )?500[ :-]+)?internal server error"
+    r"|(?:(?:http )?502[ :-]+)?bad gateway"
+    r"|(?:(?:http )?503[ :-]+)?service (?:temporarily )?unavailable"
+    r"|(?:(?:http )?504[ :-]+)?gateway time[ -]?out"
+    r"|application error|server error|service error)"
+)
+
+
 def assess(html):
     """Report narrow public claims. Neither silence nor a positive banner proves access."""
+    return _observe(html)["status"]
+
+
+def _observe(html):
     if not isinstance(html, str) or len(html) > _LIMIT:
         raise ValueError("Invalid public page.")
     parser = _PublicText()
@@ -91,7 +115,12 @@ def assess(html):
     target = r"targeting january 1, 2027(?:, with the possibility of opening earlier)?"
     result["price"] = "30" if prices and all(re.fullmatch(price, s) for s in prices) else "unknown"
     result["target"] = "2027-01-01" if dates and all(re.fullmatch(target, s) for s in dates) else "unknown"
-    return result
+    notices = parser.statements(keep_questions=True)
+    return {
+        "status": result,
+        "maintenance": any(_MAINTENANCE.fullmatch(s) for s in notices),
+        "error": any(_SERVICE_ERROR.fullmatch(s) for s in notices),
+    }
 
 
 def next_test(status):
@@ -107,6 +136,11 @@ def next_test(status):
 
 def check():
     """One explicit request, fixed host and path. Return no page contents or request metadata."""
+    return observe_access()["status"]
+
+
+def observe_access():
+    """Read one public page. Flags report visible notices only, never verified site health."""
     deadline = monotonic() + _TIMEOUT
     # Direct HTTPS, independent of proxy settings, browser sessions and cookie jars.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -137,7 +171,7 @@ def check():
                 data.extend(chunk)
             if not data or len(data) > _LIMIT or (size is not None and len(data) != int(size)):
                 raise ValueError("Incomplete or oversized page.")
-            return assess(data.decode("utf-8"))
+            return _observe(data.decode("utf-8"))
     except (OSError, HTTPException, ValueError):
         raise RuntimeError("I couldn’t verify the public ATOM homepage.") from None
     finally:

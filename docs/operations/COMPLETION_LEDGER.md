@@ -130,6 +130,28 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-17 - Live connections, private work and local feedback
+
+[Live activity and Life journal](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)
+orbit the same core. The map distinguishes observed additions from active paths,
+and the compact Orb retains the same phase across a view change. Checks covered
+projection and hit coordinates at ten angles, pause, stale readings, duplicate
+events and the existing six work tabs. Process-bound update stages keep local
+installation and remote verification separate.
+
+An enabled worker can compare a dated ATOM notice with the public homepage,
+check local records or prepare a worksheet. Verified outcomes can inform
+same-subject reviews and appear in the owner's local Reply inbox. Automatic
+model preparation can adapt to retained adjacent turns. A live check produced
+a private brief, a verified encrypted copy and one local message. The live
+check covered public wording only. No signup, checkout or trading was tested.
+Model latency improvement remains unmeasured.
+
+Both public and personalized builds passed 510 isolated tests in 55 suites
+and four scenario dry runs each. Repository lint and formatting passed.
+Type checking covered 694 source files and the deep import suite passed
+19 tests. Installation and restoration were checked on disposable copies.
+
 ### 2026-12-17 - A shared life journal grounded in Orb records
 
 The [life journal](../../apps/dgx_orb/self-direction.md#life-journal)

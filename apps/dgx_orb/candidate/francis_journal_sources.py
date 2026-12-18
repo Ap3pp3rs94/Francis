@@ -10,6 +10,8 @@ import re
 import sqlite3
 import stat
 
+import francis_direction as direction
+
 CHAT = Path.home() / ".local/share/francis/orb-desktop-bridge/candidate/runtime/conversation/messages.sqlite3"
 REVIEWS = Path.home() / ".local/share/francis/operations/judgment.json"
 
@@ -49,7 +51,10 @@ _CLOCK = re.compile(
     r"(?:(?:the |your )?(?:(?:current|actual|real) )?(?:local )?(?:time|date|day)|today'?s date))\b",
     re.I,
 )
-_GOAL = re.compile(r"My aim is to [^\n]+\. [^\n]+\.\n\nFirst, I’d [^\n]+\. I’ll know it’s working when [^\n]+\.")
+_GOAL = re.compile(
+    r"My aim is to [^\n]+\. [^\n]+\.\n\nFirst, I’d [^\n]+\. I’ll know it’s working when [^\n]+\."
+    r"(?:\n\nYour correction was “[^\n]+”)?"
+)
 # Keep the bounded set first. SQLite can otherwise start with every NULL
 # input_id in the full history index before applying the recent-row limit.
 _PAIRS = """
@@ -119,6 +124,10 @@ def _replies():
             if response.startswith(("On this Spark, it’s ", "On this Spark, it's ")) or _EXCLUDE.search(response):
                 continue
             goal = bool(_GOAL.fullmatch(response))
+            # A status echo cannot stand in for the original proposal, even
+            # after enough repeats to crowd it out of the eight source rows.
+            if goal and direction.command(question) == "ask":
+                continue
             if prompt.startswith("/") and not (goal and prompt in ("/goal new", "/goal rethink")):
                 continue
             rows.append(
@@ -157,7 +166,7 @@ def _notice(event, when):
     return ""
 
 
-def _reviews():
+def _reviews(*, subjects=None):
     before = _verify(REVIEWS, 2_000_000)
     with os.fdopen(os.open(REVIEWS, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         info = os.fstat(stream.fileno())
@@ -191,10 +200,14 @@ def _reviews():
         if bool(prediction) != bool(score) or (prediction and prediction["key"] != topic):
             raise ValueError
         category = "a venture test" if re.fullmatch(r"venture_[1-9][0-9]{0,11}", topic) else _TOPICS[topic]
+        key = _key("review", num, kind, day, topic, snapshot)
+        if subjects is not None and topic not in ("baseline", "reassess"):
+            # Private comparison only. Preserve the public row and its existing version hash.
+            subjects[key] = _key("subject", topic)
         outcome = " ".join(filter(None, (_FORECAST[score], _REPORT[event["result"]])))
         rows.append(
             dict(
-                key=_key("review", num, kind, day, topic, snapshot),
+                key=key,
                 kind=kind,
                 day=day,
                 fact=_FACT[kind].format(category) + _notice(event, when),

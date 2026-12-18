@@ -14,9 +14,23 @@ import attach
 
 FIXTURE = """import map_signals
 
+def sphere_world(nodes):
+    return _sphere_world(signature)
+
+def rigid_points(nodes,w,h,angle,tilt,growth_frame,eye):
+    return project_sphere(growth.emerging_world(sphere_world(nodes),growth_frame),w,h,angle,tilt,eye=eye)
+
+def project_sphere(world,w,h,angle):
+    out={}
+    return out
+
 def snapshot():
     nodes,catalog,probe = ['base'],None,(None,True)
     return attach_connections(nodes,catalog,probe[1])
+
+def refresh_signals(nodes):
+    _signal_snapshot=(nodes,graph.signals)
+    return nodes
 
 def inspect(root,node):
     head,lines,ref = 'base',[],None
@@ -165,9 +179,12 @@ class PrivateStage(unittest.TestCase):
                 "francis_chat_state.py",
                 "francis_synapses.py",
                 "francis_life_view.py",
+                "francis_overview.py",
+                "francis_direction.py",
                 "francis_journal_sources.py",
                 "francis_life_clock.py",
                 "francis_life_state.py",
+                "francis_delivery.py",
                 "francis_compact_hook.py",
                 "francis_wake.py",
                 "francis_map_activity.py",

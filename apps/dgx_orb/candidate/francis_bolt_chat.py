@@ -23,6 +23,7 @@ import francis_public_web as public_web  # noqa: E402
 import francis_models as models  # noqa: E402
 import francis_notice as map_notice  # noqa: E402
 import francis_life as life  # noqa: E402
+import francis_routes as routes  # noqa: E402
 import francis_continuity as continuity  # noqa: E402
 import francis_direction as direction  # noqa: E402
 import francis_business as business  # noqa: E402
@@ -468,9 +469,11 @@ def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversat
             "Never infer the current selection or active work from earlier messages."
         )
         if not STOP.exists():
-            system += map_notice.grounding(
+            context = map_notice.grounding(
                 HERE / "runtime/conversation", STOP.parents[1] / "overlay-galaxy-status.json"
             )
+            if context:
+                system += context + life.grounding(body)
     if conversation:
         system += (
             f"\nThis Spark’s local clock reads {_local_clock()}. "
@@ -636,8 +639,12 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
         status.show("preparing", choice.key)
         try:
             if keep_warm:
-                following = models.predict(choice, body, allowed)
+                following = routes.plan(choice, body, allowed, input_id, models.predict(choice, body, allowed))
+                began = time.monotonic()
                 turn = close.enter_context(warm.lease(choice.key, choice.automatic, deadline, following))
+                preparation = time.monotonic() - began
+                if turn.key != choice.key:
+                    following = None
                 engine = turn.engine
                 choice = models.Choice(turn.key, choice.automatic)
             else:
@@ -794,6 +801,8 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
                         result["orb_visit_status"] = note
                     if keep_warm:
                         turn.verified = True
+                        if status.outcome != "discarded":
+                            routes.record(choice, body, allowed, input_id, following, preparation)
                     models.remember(choice.key)
                     return result
                 _ok(

@@ -101,11 +101,44 @@ def _selection(path):
                 return "compact"
             if status.get("galaxy_open") is True:
                 key = francis_focus.read(status)
+                if isinstance(key, str) and key.startswith("brief.") and francis_focus.valid(key):
+                    return ("brief", key, status["renderer_revision"])
                 if type(key) is str and key in _SELECTIONS:
                     return key
     except (ImportError, OSError, ValueError, TypeError, RuntimeError, KeyError, OverflowError):
         pass
     return None
+
+
+def _brief(key):
+    if not isinstance(key, tuple) or len(key) != 3 or key[0] != "brief":
+        return ""
+    import hashlib
+    import francis_focus
+    import francis_life as life
+
+    state = life.state
+    try:
+        data = state.read()
+        if data:
+            rows = {state.version(row): row for row in state.sources.read()}
+            for note in data["history"]:
+                row = rows.get(note["source"])
+                item = note.get("work")
+                if not row or not item or item["status"] != "saved":
+                    continue
+                ident = "francis-brief-" + hashlib.sha256(item["artifact"].encode()).hexdigest()[:24]
+                if francis_focus.brief(ident, key[2]) != key[1] or not state.work_file(item):
+                    continue
+                if row["kind"] == "goal":
+                    return "You selected my private experiment worksheet. The outcome is still unverified."
+                finding = life._finding(row, item, row)
+                if finding:
+                    subject = "ATOM access" if item["artifact"].startswith("atom-access-") else "local evidence"
+                    return f"You selected my {subject} brief. {finding} Use /life work for the finding and next step."
+    except state._ERRORS:
+        pass
+    return "The selected brief is no longer verified."
 
 
 def _live():
@@ -130,7 +163,7 @@ def grounding(root, path):
         if state.error or prefs.chat_context is not True or prefs.muted or time.time() < prefs.snoozed_until:
             return ""
         key = _selection(path)
-        selected = _SELECTIONS.get(key, "none verified") + "."
+        selected = _brief(key) or _SELECTIONS.get(key, "none verified") + "."
         if key == "compact":
             selected = "none. The Orb is in compact view."
         if key in _LANES:
@@ -170,6 +203,8 @@ def answer(request, path):
             return meaning + " I don’t see another active lane right now."
         return meaning + " " + _step(*next(iter(live.items())))
     key = _selection(path)
+    if brief := _brief(key):
+        return brief
     if key in _POINTS:
         if request == "light" and key != "reply":
             return "My light turns toward the point you select. " + _POINTS[key]

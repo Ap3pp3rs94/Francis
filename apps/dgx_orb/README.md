@@ -44,6 +44,18 @@ systemctl --user enable --now francis-life-journal.service
 
 Send `/life start` in Reply and open **Map → Find → Life journal**. Starting the service alone does not enable reviews. The local worker needs a fresh Orb and yields to chat. Use `/life pause` to pause or `systemctl --user disable --now francis-life-journal.service` to stop the service. Both leave the journal in `~/.local/share/francis/life-journal`.
 
+### Private work and recovery
+
+Send `/life work on` to allow the [bounded checks](self-direction.md#life-journal) and owner-only Markdown files in the journal’s `work` directory. With Reply context enabled, new verified findings can appear directly in the local inbox. Use `/life work off` to stop this work. Empty windows produce no events.
+
+An optional second copy uses the system Python package `cryptography` and a separately mounted filesystem supporting hard links. Provision a fresh random 32-byte `archive.key` and an `archive.json` file in the private journal directory, both mode 0600. The JSON has two fields, `mount` with the absolute canonical mount path and `volume` with a random 32-digit hexadecimal marker. Put that marker in `Francis/archive-v1/volume.id` on the mounted drive. The worker never creates a mount point. It verifies the marker and authenticates the encrypted copy after publication. A disconnected or unsuitable drive leaves the local original available. Archive file counts and filesystem timestamps are visible on the drive.
+
+Keep the key, configuration and private `recovery` records separate from the drive. The archive reader accepts a saved recovery record and returns bytes only after authentication and digest verification. Keep all runtime data out of Git.
+
+### Live update tracking
+
+Wrap each actual operation from this folder in `/usr/bin/python3 -IB track.py`. Use `test -- COMMAND`, `install -- COMMAND` and `push -- COMMAND` for their respective processes. Use `verify FULL_COMMIT INSTALLED_RENDERER -- CHECK_COMMAND` with an installation check that compares deployed source and live renderer status. Use `remote FULL_COMMIT` to compare the exact remote main revision. The wrapper never initiates a push on its own. An untracked operation produces no progress receipt. A failed, interrupted or expired step cannot set a successful revision.
+
 ## Desktop integration
 
 `candidate/` contains the Reply, Home and review modules for an existing DGX Orb desktop bridge. Its modules import one another from the same directory. [Stage and verify a source copy](install.py) in a new private directory before integrating with a host.

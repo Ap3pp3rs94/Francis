@@ -4,6 +4,7 @@ No history or polling. The renderer only sends a fixed category and its
 revision. Neither the node key nor any display text crosses this boundary.
 """
 
+import hashlib
 import os
 import re
 import socket
@@ -29,6 +30,15 @@ def _peer(peer):
 
 def _revision(value):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{12}", value)
+
+
+def brief(key, revision):
+    """Short, renderer-specific comparison token. No paths, node keys or text on the wire."""
+    return "brief." + hashlib.sha256(f"{revision}/{key}".encode()).hexdigest()[:24]
+
+
+def valid(topic):
+    return isinstance(topic, str) and (topic in TOPICS or bool(re.fullmatch(r"brief\.[0-9a-f]{24}", topic)))
 
 
 def read(status):
@@ -60,7 +70,7 @@ def read(status):
             if _peer(peer) != pid:
                 return None
             version, _, topic = peer.recv(64).decode("ascii").partition(" ")
-            return topic if version == rev and topic in TOPICS else None
+            return topic if version == rev and valid(topic) else None
     except (OSError, UnicodeError, OverflowError):
         return None
 
@@ -90,7 +100,7 @@ class Channel:
                 with self._listener.accept()[0] as peer:
                     peer.setblocking(False)
                     rev, topic = owner.focus
-                    if _peer(peer) and _revision(rev) and topic in TOPICS:
+                    if _peer(peer) and _revision(rev) and valid(topic):
                         peer.send(f"{rev} {topic}".encode("ascii"))
             except OSError:
                 pass
