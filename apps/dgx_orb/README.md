@@ -16,13 +16,21 @@ This runs isolated tests and scenario dry runs with a disposable home. The [rele
 
 ## Activity map integration
 
-The [live strip and recent outcomes](self-direction.md#live-activity-on-the-map) use a local, read-only map layer. The [attachment helper](map/attach.py) supports an existing Linux Orb renderer with the corresponding snapshot, inspector, zoom and label hooks. From `apps/dgx_orb`, substitute the path to the existing renderer.
+The [live strip and inspector](self-direction.md#live-activity-on-the-map) read local activity while the map is visible. From `apps/dgx_orb`, use the [attachment helper](map/attach.py) with an unmodified copy of the compatible Linux Orb renderer. For an upgrade, start from the backup made before adding map activity.
 
 ```sh
 /usr/bin/python3 -IB map/attach.py /path/to/activity_field.py ~/francis-map-review
 ```
 
-The helper checks the renderer structure and stages three files in a new private folder. It refuses ambiguous or repeated hooks. Keep this copy private because the original renderer can include local settings. Back up the originals and verify the staged files with the host loader before installing. Put `francis_activity.py` and `francis_map_activity.py` beside the renderer first, then replace `activity_field.py` atomically. The pinned strip uses the existing map controls. Refreshes of the renderer alone can reuse imported support modules, so relaunch the map after changing an already loaded dependency.
+The helper checks the renderer structure and stages four files in a new private folder. It refuses ambiguous or repeated hooks. Back up the originals and verify the staged files with the host loader. Install `francis_activity.py`, `francis_map_activity.py` and `francis_live_panel.py` beside the renderer first, then replace `activity_field.py` atomically. Use the matching activity writer in Reply. Open **Find → Live activity** on the main map.
+
+The optional [shell helper](map/attach_control.py) makes the strip clickable when it has room. Stage the shell in its own new folder.
+
+```sh
+/usr/bin/python3 -IB map/attach_control.py /path/to/linux_orb_galaxy.py ~/francis-map-controls
+```
+
+Keep both staging folders private. The original files can include local settings. Back up, review and install the staged shell separately. Relaunch the Orb normally to load shell changes and any previously imported dependencies. Neither helper starts or stops a process.
 
 ## Desktop integration
 

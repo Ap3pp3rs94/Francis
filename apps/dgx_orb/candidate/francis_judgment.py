@@ -23,6 +23,7 @@ _UNAVAILABLE = "I couldn’t verify my review records. I’ve left them alone."
 _STALE = "The evidence or my review changed while I was thinking. I discarded that proposal. Use /judgment."
 _FAILED = "I couldn’t verify a useful alternative. My existing judgment stands."
 _HELP = """Use /judgment for my current view, /judgment history for changes or /judgment show ID for one review.
+Use /judgment changes to compare reviews, /judgment why for the evidence, /judgment gaps for open questions, /judgment next for the proposed test or /judgment reversal for what would change my mind.
 Use /challenge to question my priorities or /challenge followed by a premise for a one-time discussion.
 Use /judgment predictions for the record of predictions against later samples.\nReport a test with /judgment result ID supported, refuted or unclear. I keep the latest 96 reviews locally.
 Use /judgment pause, /judgment resume or /judgment forget. Forget clears this notebook and pauses new reviews."""
@@ -33,6 +34,17 @@ _ASK = re.compile(
     r"|where do you disagree with me|what assumptions are you questioning)\?*",
     re.I,
 )
+# Only standalone review questions belong here. An unqualified “why did
+# you pick that?” could refer to a different subject in ordinary Reply.
+_FOLLOW_UP = re.compile(
+    r"(?:(?P<changes>what changed since (?:the|your|our) (?:last|previous) review)"
+    r"|(?P<why>why did you (?:pick|choose) (?:that|this) (?:test|priority|experiment|in your review))"
+    r"|(?P<next>what should we test next)"
+    r"|(?P<gaps>what(?: is|['’]s) still unverified)"
+    r"|(?P<reversal>what (?:evidence |result )?would change your mind))\??",
+    re.I,
+)
+_BRIEFS = {"/judgment " + key: key for key in _FOLLOW_UP.groupindex}
 _CHALLENGE = re.compile(
     r"(?:/challenge|/judgment challenge|challenge (?:my|your) (?:thinking|assumptions?))(?: (.{1,420}))?", re.I
 )
@@ -42,7 +54,9 @@ _RESULTS = ("supported", "refuted", "unclear")
 
 
 def is_command(body):
-    return isinstance(body, str) and bool(_CONTROL.match(body) or _ASK.fullmatch(body) or _CHALLENGE.fullmatch(body))
+    return isinstance(body, str) and bool(
+        _CONTROL.match(body) or _ASK.fullmatch(body) or _CHALLENGE.fullmatch(body) or _FOLLOW_UP.fullmatch(body)
+    )
 
 
 def _digest(obj):
@@ -297,6 +311,57 @@ def _display(r):
     return "\n\n".join(lines)
 
 
+def _brief(state, view):
+    """Compare recorded reviews only. No inference, public checks or raw chat."""
+    if state["paused"] or STOP.exists():
+        return _PAUSED
+    current = _review(state, requested=True)
+    # A fresh review replaces the event list. Read the predecessor after the refresh.
+    rows = state["events"]
+    previous = rows[-2] if len(rows) >= 2 else None
+    ref = f"#{current['id']}"
+    lines = [f"{ref} · {current['day']} · I’d {current['focus']}."]
+    known = "Evidence — " + current["evidence"]
+    test = "Proposed test — " + current["test"]
+    rival = "Competing explanation — " + current["alternative"]
+    reversal = "What would change my mind — " + current["reversal"]
+    if _overstated(current):
+        # Older model proposals occasionally inferred an intent from a date.
+        lines += [
+            known,
+            "I overstated this. A public notice cannot tell me why access is closed. I’d compare the intended release plan with a test of the actual route.",
+        ]
+    elif view == "changes":
+        lines.append(current["change"])
+        if previous and previous["evidence"] != current["evidence"]:
+            lines.append(f"Earlier evidence (#{previous['id']}) — {previous['evidence']}")
+        elif previous and previous["test"] != current["test"] and not _overstated(previous):
+            lines.append(f"Earlier proposal (#{previous['id']}) — {previous['test']}")
+        lines += [known, test]
+    elif view == "why":
+        lines.append(known)
+        if current["hypothesis"]:
+            lines.append("Working hypothesis — " + current["hypothesis"])
+        lines += [rival, test]
+    elif view == "next":
+        lines += [test, known, reversal]
+    elif view == "reversal":
+        lines += [reversal, known, rival]
+    else:
+        lines += [known, rival, test]
+        pending = next(
+            (row for row in reversed(rows) if row["key"] == current["key"] and row["scorecard"] == "pending"), None
+        )
+        if pending:
+            lines.append(f"Separate prediction #{pending['id']} is pending. " + pending["prediction"]["claim"])
+    if previous and previous["result"] and view != "changes":
+        lines.append(f"You reported #{previous['id']} as {previous['result']}.")
+    lines.append(
+        f"You reported {ref} as {current['result']}." if current["result"] else f"No test result reported for {ref}."
+    )
+    return "\n\n".join(lines)
+
+
 def priority():
     """One quiet desktop finding. A missing root must stay untouched."""
     if not business.ROOT.exists():
@@ -431,7 +496,11 @@ def handle(body):
             return _prepare(challenge[1] or "", False) or _PAUSED
         if q == "/judgment help":
             return _HELP
+        follow_up = _FOLLOW_UP.fullmatch(body)
+        view = follow_up.lastgroup if follow_up else _BRIEFS.get(q)
         with _locked() as state:
+            if view:
+                return _brief(state, view)
             rows = state["events"]
             if q == "/judgment forget":
                 state.update(paused=True, events=[], last_idle="")

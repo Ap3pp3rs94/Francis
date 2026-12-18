@@ -130,12 +130,31 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-17 - Rolling Orb activity and continuity across local models
+
+The [live inspector](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)
+now refreshes while open. It shows up to 12 timed Reply transitions and a
+general check for the review topic. Reply keeps the detailed evidence and
+answers five focused questions from the same local notebook. History selection
+prioritizes relevant corrections and linked renames within its existing budget.
+A verified statement about the current local model no longer triggers an
+unsupported desktop action warning.
+
+The public and personalized copies each passed 287 tests across 30 suites
+and four scenario dry runs. On a Spark, Bolt, Qwen, Flash and Auto kept the
+same identity in a synthetic conversation. Flash recovered the corrected
+project name and next step after seven unrelated exchanges. A separate live
+challenge updated the retained inspector through completion and left the
+notebook unchanged. The renderer reloaded in the existing process. The
+optional click controls passed offscreen checks at six sizes in both map modes.
+Shell changes require a normal relaunch. The timeline is best effort.
+
 ### 2026-12-17 - Live activity on the DGX Orb map
 
 The [activity display](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)
 shows local Reply phases, engine preparation, goal selection, reviews, prediction
-outcomes and business operations. Find opens a timestamped snapshot of recent
-events. The feed carries fixed status codes and identifiers. It cannot trigger
+outcomes and business operations. In this first version Find opened a
+timestamped snapshot. The feed carries fixed status codes and identifiers. It cannot trigger
 work. The [staging helper](../../apps/dgx_orb/map/attach.py) requires a
 compatible host renderer, which remains outside the public source.
 

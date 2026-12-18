@@ -242,7 +242,20 @@ _UNSUPPORTED = re.compile(
 )
 
 
-def _plain(response, completed, body):
+def _plain(response, completed, body, choice=None):
+    # "I'm running locally on <current model>" describes inference. Match a
+    # whole standalone sentence against this turn's actual engine before the
+    # action guard checks everything else, including any separate job claims.
+    if not completed and choice and choice.key in models.MODEL_IDS:
+        runtime = (
+            r"(?:^|(?<=[.!?])\s+)(?:i am|i[’']m) running locally on "
+            + re.escape(choice.label)
+            + r"(?: on (?:the |your )?DGX Spark)?(?:\.(?=\s|$)|$)"
+        )
+        requested = re.search(r"\b(?:model|llm|engine|running|local(?:ly)?|bolt|qwen|nemotron|spark)\b", body, re.I)
+        factual = f" My current model is {choice.label} on the DGX Spark."
+        cleaned = re.sub(runtime, factual if requested else "", response, flags=re.I).strip()
+        response = cleaned or factual.strip()
     # A model's self-description cannot enable a channel. Correct categorical
     # claims about listening or arbitrary speech on voice-related turns.
     if (
@@ -271,7 +284,7 @@ def _plain(response, completed, body):
         r"(?im)(?:^|(?<=[.!?])\s+)"
         r"(?:so[, ]+)?(?:what (?:would you like|do you want) to "
         r"(?:work on|start with|do|focus on|explore)(?: (?:today|next|first))?"
-        r"|what should we work on(?: next)?|how can i help(?: you)?(?: today)?)[?!.]*\s*\Z",
+        r"|what should we work on(?: next)?|what do you need me to do|how can i help(?: you)?(?: today)?)[?!.]*\s*\Z",
         "",
         response.strip(),
     )
@@ -702,7 +715,11 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
                         if (not investigation.topic and not answer.startswith("#")) or answer == judgment._FAILED:
                             status.outcome = "discarded"
                     else:
-                        answer = business.finish(response) if brief is not None else _plain(response, completed, body)
+                        answer = (
+                            business.finish(response)
+                            if brief is not None
+                            else _plain(response, completed, body, choice)
+                        )
                     result = dict(status="complete", text=answer, orb_tools_completed=completed)
                     note = tracker.finish()
                     if note:

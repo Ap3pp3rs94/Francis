@@ -20,7 +20,7 @@ Auto uses local rules. Quick exchanges and simple movement requests usually use 
 
 ## Continuity and privacy
 
-Francis uses the existing local Reply conversation. A matching pending message lets him include up to 12 recent completed exchanges and four earlier matches, with a total limit of 12,000 UTF-8 bytes. Older matches use words from your question and can include a later correction. If the store cannot be verified, the window’s smaller recent context is used. Important decisions can still be recorded separately in Home.
+Francis uses the existing local Reply conversation. A matching pending message lets him include up to 12 recent completed exchanges and four earlier matches, with a total limit of 12,000 UTF-8 bytes. He prioritizes relevant corrections, linked renames and the current objective, then puts the selected exchanges back in time order. A short follow-up can draw on the last topic. If the store cannot be verified, the window’s smaller recent context is used. Important decisions can still be recorded separately in Home.
 
 Deleting an exchange removes it from future history selection. Any facts repeated in other retained exchanges can still appear. Reply does not maintain a second transcript. Home, Hive, Shadow and private card reviews keep their existing boundaries. Only the current request can authorize an action.
 

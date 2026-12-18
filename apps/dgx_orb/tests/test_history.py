@@ -110,6 +110,116 @@ class History(unittest.TestCase):
             self.add(f"Inventory {n}", f"Item {n}.")
         self.assertIn(corrected, self.read("What color is the lighthouse?"))
 
+    def test_short_name_change_is_scoped_to_explicit_address_and_respects_deletion(self):
+        old = self.add("Call me Fox.", "Okay.")
+        revised = self.add("Actually, call me Jay.", "Okay.")
+        for i in range(19):
+            self.add(f"Report {i}", "λ" * 790)
+        query = "What should you call me?"
+        current = self.store.post_human(query)
+        self.assertIn(revised, continuity.recall(self.store.file, current["input_id"], query, []))
+        self.store.settle(current["id"])
+        self.store.forget_exchange(self.store.history(query="call me Jay"))
+        result = self.read("What’s my name?", [old, revised])
+        self.assertIn(old, result)
+        self.assertNotIn(revised, result)
+
+    def test_named_correction_beats_a_verbose_superseded_match(self):
+        old = ("The lantern fixture has a yellow beam.", "灯" * 990)
+        correction = ("Correction, the lantern is blue.", "Okay.")
+        newest = ("Summarize.", "灯" * 2995)
+        rows = [newest] + [(str(i), "sample") for i in range(15)] + [correction, old]
+        result = continuity._select(rows, "Which yellow beam did we use for the lantern fixture?")
+        self.assertEqual(result[-1], newest)
+        self.assertIn(correction, result)
+        self.assertNotIn(old, result)
+
+    def test_large_turns_cannot_hide_an_older_renaming_chain(self):
+        original = self.add("Name the sailboat prototype.", "I suggest Copperfin. " + "灯" * 930)
+        self.add("/model qwen", "Control response")
+        change = self.add("We renamed Copperfin to Indigofox.", "Indigofox.")
+        self.add("Who discovered helium?", "Several researchers.")
+        latest = self.add("Rename Indigofox to Juniper.", "Juniper it is.")
+        other = self.add("Actually, rename the bicycle prototype to Cobalt instead.", "Cobalt.")
+        for i in range(18):
+            recent = self.add(f"Batch {i}", "λ" * 790)
+        self.add("/model flash", "Control response")
+        result = self.read("What did we call the sailboat prototype?")
+        self.assertEqual(result[:3], [original, change, latest])
+        self.assertEqual(result[-1], recent)
+        self.assertNotIn(other, result)
+
+    def test_follow_up_inherits_a_named_topic_after_mixed_work(self):
+        base = self.add("The lighthouse uses an amber light.", "Amber.")
+        update = self.add("Actually make it blue.", "Blue.")
+        other = self.add("Correction, the cabin roof should be red.", "Red.")
+        for i in range(18):
+            self.add(f"Waiting room item {i}", "Details.")
+        prior = self.add("Back to the lighthouse.", "We were deciding on the fixture.")
+        self.add("/model qwen", "Control response")
+        result = self.read("Keep going.")
+        self.assertEqual(result[:2], [base, update])
+        self.assertEqual(result[-1], prior)
+        self.assertNotIn(other, result)
+
+    def test_pronoun_can_refer_to_a_subject_in_the_latest_reply(self):
+        old = self.add("We chose teak for the Windlass handle.", "Teak it is.")
+        other = self.add("Correction, the table should use pine.", "Pine.")
+        for i in range(19):
+            self.add(f"Inventory row {i}", "Checked.")
+        last = self.add("Which one did we pick?", "Windlass.")
+        self.add("/model bolt", "Control")
+        result = self.read("Explain that.")
+        self.assertIn(old, result)
+        self.assertEqual(result[-1], last)
+        self.assertNotIn(other, result)
+
+    def test_an_unrelated_correction_does_not_attach_via_shared_words_or_private_commands(self):
+        original = self.add("The lighthouse project is blue.", "Keep it blue.")
+        unrelated = self.add("Actually use blue for the piano project instead.", "Fine.")
+        second = self.add("The lighthouse is on the coast.", "I see it.")
+        self.add("/venture new PRIVATE", "A private draft")
+        indirect = self.add("Actually rename it to Bamboo.", "Bamboo.")
+        for i in range(19):
+            self.add(f"Inventory row {i}", "Checked.")
+        result = self.read("Tell me more about the lighthouse project.")
+        self.assertIn(original, result)
+        self.assertIn(second, result)
+        self.assertNotIn(unrelated, result)
+        self.assertNotIn(indirect, result)
+        self.assertNotIn("PRIVATE", str(result))
+
+    def test_oversized_context_does_not_trade_the_latest_reply_for_an_old_goal(self):
+        direction = continuity.direction
+        aim = (
+            "/goal new",
+            "My aim is to test the lamp.\n\nFirst, I’d try a shade. I’ll know it’s working when it dims.",
+        )
+        newest = ("Any update?", "灯" * 3995)
+        filler = [(str(i), "sample") for i in range(20)]
+        thread = direction.Thread()
+        result = continuity._select([newest, *filler, aim], "Tell me more about your aim.", thread)
+        self.assertEqual(thread.current, aim)
+        self.assertEqual(result[-1], newest)
+        self.assertNotIn(aim, result)
+        self.assertLessEqual(sum(len(x.encode()) for pair in result for x in pair), 12000)
+        small = ("Anything else?", "Check the lamp.")
+        result = continuity._select([small, *filler, aim], "Tell me more about your aim.", direction.Thread())
+        self.assertIn(aim, result)
+        self.assertEqual(result[-1], small)
+        closed = [small, *filler, ("/goal done", direction.FINISHED), aim]
+        self.assertNotIn(aim, continuity._select(closed, "Tell me more about your aim.", direction.Thread()))
+
+    def test_explicit_new_topic_does_not_restore_an_unrelated_aim(self):
+        aim = (
+            "/goal new",
+            "My aim is to test the lamp.\n\nFirst, I’d try a shade. I’ll know it’s working when it dims.",
+        )
+        current = ("Compare sailboat hinges.", "Try the stainless hinge.")
+        rows = [current, *((str(i), "sample") for i in range(20)), aim]
+        for prompt in ("Keep going.", "What about the sailboat?"):
+            self.assertNotIn(aim, continuity._select(rows, prompt, continuity.direction.Thread()))
+
     def test_real_reply_is_paired_by_id_not_proximity(self):
         question = "Which file should we use?"
         item = self.store.post_human(question)

@@ -102,7 +102,7 @@ class Activity(unittest.TestCase):
         self.assertTrue((self.root / "review.json").exists())
         self.assertTrue(activity.clear("review", "prediction"))
         self.assertTrue(activity.clear("review", "prediction"))
-        self.assertEqual([p.name for p in self.root.iterdir()], ["reply.json"])
+        self.assertEqual({p.name for p in self.root.iterdir()}, {"reply.json", "reply-trail.json"})
         self.assertEqual([r["lane"] for r in activity.read()], ["reply"])
 
     def test_focus_accepts_only_known_keys_and_supports_old_snapshots(self):
@@ -137,6 +137,128 @@ class Activity(unittest.TestCase):
         self.assertEqual(activity.read()[0]["ref"], 12)
         activity.emit("prediction", "missed", ref=12)
         self.assertFalse(any(r["live"] for r in activity.read()))
+
+    def test_fast_phases_and_model_fallback_keep_durations(self):
+        self.assertEqual(activity.trail(), [])
+        self.assertFalse(self.root.exists())
+        for phase, engine, duration in [
+            ("reading", "", 0.003),
+            ("choosing", "", 0.01),
+            ("preparing", "flash", 0.02),
+            ("thinking", "qwen", 0.3),
+            ("thinking", "qwen", 0.1),
+            ("answering", "qwen", 0.15),
+        ]:
+            activity.emit("reply", phase, engine=engine)
+            self.advance(duration)
+        steps = activity.trail()
+        self.assertEqual([s["phase"] for s in steps], ["reading", "choosing", "preparing", "thinking", "answering"])
+        self.assertEqual([s["engine"] for s in steps], ["", "", "flash", "qwen", "qwen"])
+        self.assertEqual([s["duration"] for s in steps], [0.003, 0.01, 0.02, 0.4, 0.15])
+        self.assertEqual([s["live"] for s in steps], [False] * 4 + [True])
+        self.assertEqual(set(steps[-1]), {"lane", "phase", "engine", "label", "age", "live", "duration"})
+        self.assertEqual(steps[-1]["age"], steps[-1]["duration"])
+        activity.emit("reply", "complete", engine="qwen")
+        self.advance(5)
+        ended = activity.trail()
+        self.assertFalse(any(s["live"] for s in ended))
+        self.assertEqual([s["duration"] for s in ended[-2:]], [0.15, 0.0])
+        self.assertEqual([r["phase"] for r in activity.read()], ["complete"])
+
+    def test_only_latest_twelve_steps_and_new_turn_after_discard(self):
+        activity.emit("reply", "reading")
+        for _ in range(10):
+            activity.emit("reply", "thinking", engine="bolt")
+            activity.emit("reply", "using_tool", engine="bolt")
+            self.advance(0.1)
+        activity.emit("reply", "discarded", engine="bolt")
+        steps = activity.trail()
+        self.assertEqual(len(steps), 12)
+        self.assertEqual([s["phase"] for s in steps[-3:]], ["thinking", "using_tool", "discarded"])
+        self.assertFalse(any(s["live"] for s in steps))
+        activity.emit("reply", "reading")
+        self.assertEqual([s["phase"] for s in activity.trail()], ["reading"])
+        activity.emit("reply", "cancelled")
+        activity.emit("reply", "choosing")
+        self.assertEqual([s["phase"] for s in activity.trail()], ["choosing"])
+        self.assertTrue(activity.clear("reply"))
+        self.assertEqual(activity.trail(), [])
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_status_shortcuts_preserve_original_model_turn_until_expired(self):
+        for phase in ("reading", "choosing", "preparing", "thinking", "answering", "complete"):
+            activity.emit("reply", phase, engine="qwen")
+            self.advance(1)
+        expected = activity.trail()
+        for sequence in (("reading", "complete"), ("reading", "preparing", "complete")):
+            for phase in sequence:
+                activity.emit("reply", phase)
+                if phase != "complete":
+                    self.assertTrue(activity.trail()[-1]["live"])
+            rows = activity.trail()
+            self.assertEqual([s["phase"] for s in rows], [s["phase"] for s in expected])
+            self.assertEqual(rows[-1]["engine"], "qwen")
+            self.assertFalse(any(row["live"] for row in rows))
+            self.assertEqual(activity.read()[0]["engine"], "")
+            self.advance(10)
+        self.advance(86384)
+        self.assertEqual([r["phase"] for r in activity.trail()], ["reading", "preparing", "complete"])
+        self.assertTrue(activity.clear("reply"))
+        self.assertFalse(list(self.root.iterdir()))
+
+    def test_trail_cannot_mix_processes(self):
+        activity.emit("reply", "reading")
+        activity.emit("reply", "preparing", engine="qwen")
+        snapshot = activity.trail()
+        other = os.getpid() + 1
+        lookup = activity._started
+        with (
+            patch.object(activity.os, "getpid", return_value=other),
+            patch.object(activity, "_started", side_effect=lambda pid: 12 if pid == other else lookup(pid)),
+        ):
+            activity.emit("reply", "reading")
+            activity.emit("reply", "thinking", engine="bolt")
+            activity.emit("reply", "unavailable")
+        self.assertEqual(activity.trail(), snapshot)
+        activity.emit("reply", "answering", engine="qwen")
+        self.assertEqual([s["phase"] for s in activity.trail()], ["reading", "preparing", "answering"])
+
+    def test_stale_dead_and_wrong_boot_trails(self):
+        activity.emit("reply", "thinking", engine="bolt")
+        with patch.object(activity, "_started", return_value=None):
+            self.assertEqual(activity.trail(), [])
+        self.advance(151)
+        self.assertEqual(activity.trail(), [])
+        activity.emit("reply", "reading")
+        activity.emit("reply", "complete")
+        with patch.object(activity, "_started", return_value=None):
+            self.assertEqual(len(activity.trail()), 2)
+        with patch.object(activity, "_boot", return_value="other"):
+            self.assertEqual(activity.trail(), [])
+        self.advance(86401)
+        self.assertEqual(activity.trail(), [])
+
+    def test_bad_or_racing_sidecar_never_becomes_a_live_status(self):
+        activity.emit("reply", "reading")
+        path = self.root / "reply-trail.json"
+        original = path.read_bytes()
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.advance(0.1)
+        activity.emit("reply", "thinking")
+        content = json.loads(path.read_bytes())
+        path.write_bytes(original)
+        self.assertEqual(activity.trail(), [])
+        content[-1][0][0] = "untrusted text"
+        path.write_text(json.dumps(content))
+        self.assertEqual(activity.trail(), [])
+        path.chmod(0o644)
+        self.assertEqual(activity.trail(), [])
+        path.chmod(0o600)
+        path.write_bytes(b"{")
+        self.assertEqual(activity.trail(), [])
+        self.assertEqual(activity.read()[0]["phase"], "thinking")
+        activity.emit("reply", "reading")
+        self.assertEqual([s["phase"] for s in activity.trail()], ["reading"])
 
     def test_permissions_links_and_nonblocking_lock(self):
         self.root.mkdir(mode=0o700)

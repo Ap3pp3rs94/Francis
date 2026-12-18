@@ -58,6 +58,34 @@ class Flow(unittest.TestCase):
         self.lease.return_value = nullcontext(worker)
         return worker
 
+    def test_identity_preserves_the_task_without_an_unsolicited_runtime_announcement(self):
+        self.use_model("bolt")
+        self.engine.generate.return_value["choices"][0]["message"]["content"] = (
+            "I’m Francis. The Orb is how I appear on your desktop. "
+            "I’m running locally on Nemotron Bolt 74B on the DGX Spark.\n\n"
+            "Our next step is testing the latch. What do you need me to do?"
+        )
+        result = self.turn("Who are you and what is the Orb to you?")
+        self.assertEqual(result["orb_tools_completed"], [])
+        self.assertEqual(
+            result["text"],
+            "I’m Francis. The Orb is how I appear on your desktop.\n\nOur next step is testing the latch.",
+        )
+
+    def test_local_runtime_is_bound_to_actual_engine_and_never_excuses_unsupported_actions(self):
+        for key in ("bolt", "qwen", "flash"):
+            choice = models.Choice(key, True)
+            runtime = f"I am running locally on {choice.label}."
+            self.assertIn(choice.label, chat._plain(runtime, [], "Which engine?", choice))
+            for claim in (
+                "I'm running a test.",
+                "I'm running locally on a different engine.",
+                runtime[:-1] + " and launched the job.",
+                runtime + " I sent the file.",
+                "I moved the Orb. " + runtime,
+            ):
+                self.assertIn("confirmed action", chat._plain(claim, [], "Who are you?", choice))
+
     def test_short_continuation_recovers_task_depth_across_commands_and_followups(self):
         for task, key in ((DEEP, "flash"), (ANALYSIS, "qwen")):
             history = [
@@ -136,6 +164,7 @@ class Flow(unittest.TestCase):
         ]
         expected.append(dict(role="user", content=body))
         identity = chat.continuity.IDENTITY
+        self.assertIn("Address the person here directly", identity)
         for phrase in ("You are Francis", "Orb", "first person", "model change", "latest corrections"):
             self.assertIn(phrase, identity)
         for key in ("bolt", "qwen", "flash"):

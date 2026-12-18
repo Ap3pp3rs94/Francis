@@ -9,11 +9,32 @@ import stat
 
 HERE = Path(__file__).resolve().parent
 LIMIT = 262144  # FieldReloader's source limit, in bytes
-SUPPORT = (HERE.parent / "candidate" / "francis_activity.py", HERE / "francis_map_activity.py")
+SUPPORT = (
+    HERE.parent / "candidate" / "francis_activity.py",
+    HERE / "francis_map_activity.py",
+    HERE / "francis_live_panel.py",
+)
 
 # Each anchor must be an entire, direct statement in its original scope.
 HOOKS = (
-    (None, "import map_signals", "", "import francis_map_activity as map_activity\n_feed = map_activity.Feed()"),
+    (
+        None,
+        "import map_signals",
+        "",
+        "import francis_live_panel as map_activity\n_feed = map_activity.Feed()\nactivity_rect = map_activity.activity_rect",
+    ),
+    (
+        "inspector_scroll_limit",
+        "    _,_,ww,hh=inspector_rect(w,h)",
+        "    limit = _feed.limit(inspector_rect(w,h), detail, cairo, console)\n    if limit is not None: return limit",
+        "",
+    ),
+    (
+        "draw_inspector",
+        "    x,y,ww,hh=inspector_rect(w,h)",
+        "    if _feed.inspector(c, inspector_rect(w,h), detail, console): return",
+        "",
+    ),
     ("snapshot", "    return attach_connections(nodes,catalog,probe[1])", "    nodes.extend(_feed.nodes(Node))", ""),
     ("inspect", "    if not ref:return head,lines", "    if node.key == map_activity.KEY: return _feed.inspect()", ""),
     ("draw_zoom_control", "    console.zoom(c,zoom_rect(w,h),scale)", "", "    _feed.paint(c,w,h,console)"),
@@ -62,7 +83,7 @@ def read_source(path: Path) -> bytes:
 
 
 def stage(source: Path, destination: Path) -> None:
-    """Validate all inputs before creating an isolated, three-file preview."""
+    """Validate all inputs before creating an isolated, four-file preview."""
     renderer = integrate(read_source(source).decode("utf-8"))
     modules = {"activity_field.py": renderer.encode("utf-8")}
     modules.update((path.name, read_source(path)) for path in SUPPORT)
@@ -89,4 +110,4 @@ if __name__ == "__main__":
         stage(args.source, args.destination)
     except (OSError, ValueError, SyntaxError) as exc:
         parser.error(str(exc))
-    print("Staged three Map modules. The running renderer is unchanged.")
+    print("Staged four Map modules. The running renderer is unchanged.")

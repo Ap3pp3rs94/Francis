@@ -25,6 +25,14 @@ def inspect(root,node):
 def draw_zoom_control(c,w,h,scale):
     console.zoom(c,zoom_rect(w,h),scale)
 
+def inspector_scroll_limit(w,h,detail):
+    _,_,ww,hh=inspector_rect(w,h)
+    return ww+hh
+
+def draw_inspector(c,w,h,detail):
+    x,y,ww,hh=inspector_rect(w,h)
+    return 'host panel'
+
 def draw_labels(w,h):
     cx,cy = 0,0
     blocked=[(cx-43,cy-44,cx+43,cy+61),
@@ -39,11 +47,26 @@ class MapHooks(unittest.TestCase):
         feed.nodes.return_value = ["activity"]
         feed.inspect.return_value = ("Activity", ["Reading"])
         feed.blocked.return_value = [(10, 20, 30, 40)]
-        module = SimpleNamespace(KEY="activity", Feed=lambda: feed)
+        module = SimpleNamespace(KEY="activity", Feed=lambda: feed, activity_rect=Mock())
         console = Mock()
-        env = dict(Node=str, console=console, zoom_rect=lambda w, h: (w, h), attach_connections=lambda rows, *_: rows)
-        with patch.dict(sys.modules, map_signals=SimpleNamespace(), francis_map_activity=module):
+        env = dict(
+            Node=str,
+            console=console,
+            cairo=Mock(),
+            inspector_rect=lambda w, h: (1, 2, 10, 20),
+            zoom_rect=lambda w, h: (w, h),
+            attach_connections=lambda rows, *_: rows,
+        )
+        with patch.dict(sys.modules, map_signals=SimpleNamespace(), francis_live_panel=module):
             exec(attach.integrate(FIXTURE), env)
+        feed.limit.return_value = 0
+        self.assertEqual(env["inspector_scroll_limit"](900, 700, None), 0)
+        feed.limit.return_value = None
+        self.assertEqual(env["inspector_scroll_limit"](900, 700, None), 30)
+        feed.inspector.return_value = False
+        self.assertEqual(env["draw_inspector"](None, 900, 700, None), "host panel")
+        feed.inspector.return_value = True
+        self.assertIsNone(env["draw_inspector"](None, 900, 700, None))
         self.assertEqual(env["snapshot"](), ["base", "activity"])
         feed.nodes.assert_called_once_with(str)
         self.assertEqual(env["inspect"](None, SimpleNamespace(key="base")), ("base", []))
@@ -81,12 +104,15 @@ class PrivateStage(unittest.TestCase):
         self.enterContext(patch.object(attach, "SUPPORT", self.support))
         self.target = parent / "preview"
 
-    def test_only_three_private_files_and_no_overwrite(self):
+    def test_only_four_private_files_and_no_overwrite(self):
         attach.stage(self.source, self.target)
         self.assertEqual(self.source.read_text(), FIXTURE)
         self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o700)
         outputs = {p.name: p for p in self.target.iterdir()}
-        self.assertEqual(set(outputs), {"activity_field.py", "francis_activity.py", "francis_map_activity.py"})
+        self.assertEqual(
+            set(outputs),
+            {"activity_field.py", "francis_activity.py", "francis_map_activity.py", "francis_live_panel.py"},
+        )
         self.assertEqual(outputs[self.source.name].read_text(), attach.integrate(FIXTURE))
         for p in outputs.values():
             self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o600)
