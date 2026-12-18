@@ -130,6 +130,35 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 16:51Z - Optional coaching from aggregate practice scores
+
+Roadmap area:
+P1_INTERFACE, P3_GOVERNANCE, P8_MEMORY and P9_OBSERVABILITY on the DGX Orb
+
+[Coaching](../../apps/dgx_orb/self-direction.md#coaching-from-practice-scores)
+is opt-in. A local helper can expose grouped training misses after repeated
+difficulty on the same model and skill. A separately scheduled check can
+return one reviewed method ID. A four-hour queue waits for the next eligible
+cycle. The selection remains local. The map and Reply distinguish a method
+under test from one adopted or declined. The existing comparison and
+preservation rules still decide whether Auto can use a change.
+
+Both public and customized builds passed 714 checks across 81 suites and
+four scenario dry runs. Coverage includes held-out isolation, expiry,
+duplicate and malformed suggestions, interrupted selection, preserved
+method evidence and a losing higher total. The live helper accepted a
+single proposal and the installed Reply entry point reproduced the checks.
+The prior health monitor remains separate. No private scores, request
+IDs, chat or local automation configuration are included in this release.
+
+Remaining truthful gap:
+
+A queued suggestion establishes neither improvement nor uptake by Auto.
+An external coach requires an available scheduler and an opted-in local
+session. The helper permits combinations of existing checks only. The
+live acceptance and rejection criteria were exercised with controlled
+examples. Long-term transfer to real requests remains unmeasured.
+
 ### 2026-12-18 16:31Z - Practice goals and reversible methods on the Orb map
 
 Roadmap area:

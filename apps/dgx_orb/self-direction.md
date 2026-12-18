@@ -117,6 +117,14 @@ Francis looks for repeated pressure, rising frame failures, slow or stalled prac
 
 Use `/life learning nights` to stop the extra rounds and system checks while keeping scheduled lessons. Use `/life learning off` to pause learning, or `/life learning forget` to stop and clear practice, routing and system review records. Delivered messages remain in Reply.
 
+### Coaching from practice scores
+
+Use `/life coach` to check the current state. The optional `/life coach on` setting lets a separately configured Codex check ask for a practice problem. Francis keeps practicing whether or not Codex is available. Use `/life coach off` to revoke new requests and clear the queue. Comparisons already in progress finish under their original rules. Pausing learning or returning to scheduled lessons only also turns off the handoff.
+
+The same model must miss the same kind of detail in two completed cycles on a skill without adopting a change. The helper provides a skill label, model label, three counts for the twelve practice cases, method IDs to avoid and a short-lived request ID. The three counts distinguish a miss on the first detail, the second detail or both. No chat text, stored files, hardware readings or assessment answers go to the coach through this helper.
+
+Codex may suggest one sequence of three existing checks. It has no command or text field. The suggestion expires after four hours and cannot displace an active comparison or a scheduled topic. When Francis next chooses that skill, he can test it on one model. His own separate assessment must show a strict gain without losing a correct detail before Auto can use the method. A goal on the map shows the comparison and outcome. You can ask **“What did Codex suggest?”** in Reply.
+
 ### Daytime capability practice
 
 A one-day session checks how well Francis distinguishes an available capability from a confirmed action. The exercise includes file access, creative tools, learning limits and action receipts. Each case uses fictional requests and supplied facts. Practice never calls the example tools.

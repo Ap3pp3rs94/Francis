@@ -74,6 +74,8 @@ Use `/life learning on` in Reply to [enable nightly practice](self-direction.md#
 
 For [ongoing practice and DGX checks](self-direction.md#ongoing-practice-and-system-checks), use `/life learning always` after enabling nightly learning. Ask **“What are you learning right now?”** or **“How is the DGX doing?”** Follow a skill on the map to its observed result and next goal. Use `/life goals` for the matching record in Reply. The map distinguishes saved results from live activity. Use `/life learning nights` for scheduled lessons alone. The learning controls and private measurements stay local.
 
+[Optional coaching](self-direction.md#coaching-from-practice-scores) requires explicit opt-in with `/life coach on` and a separate check in Codex. The helper `candidate/francis_coach.py` accepts `--request` to read an eligible aggregate problem and `--suggest TICKET v1.ABC` for a suggestion, where A, B and C are distinct digits from 0 to 5. They select the first detail, second detail, association, second pass, scope or original evidence, respectively. Run it with `/usr/bin/python3 -IB`. The helper never initiates a remote call.
+
 ### One day of capability practice
 
 With the nightly timer enabled, request a [daytime session](self-direction.md#daytime-capability-practice) for the current local date between 7 AM and 5 PM. Use the installed candidate's worker.

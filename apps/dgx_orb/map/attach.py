@@ -78,6 +78,12 @@ GOALS_RELOAD = """if hasattr(life_map, "growth") and not hasattr(life_map.growth
     _refresh_module(life_map)
 """
 
+COACH_RELOAD = """if hasattr(life_map, "growth") and not hasattr(life_map.growth, "coach_text"):
+    from importlib import reload as _refresh_module
+    _refresh_module(life_map.growth)
+    _refresh_module(life_map)
+"""
+
 # Each anchor must be an entire, direct statement in its original scope.
 HOOKS = (
     (
@@ -90,6 +96,7 @@ HOOKS = (
         + DAYTIME_RELOAD
         + CONTINUOUS_RELOAD
         + GOALS_RELOAD
+        + COACH_RELOAD
         + "_feed = life_map.Feed()\nactivity_rect = map_activity.activity_rect\n"
         "def activity_target(w,h,detail,x,y):\n    return map_activity.target(inspector_rect(w,h),detail,x,y)\n"
         "def enable_live_overlay():\n    _feed.enable()\n"

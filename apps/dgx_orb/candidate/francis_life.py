@@ -18,12 +18,16 @@ from francis_warm import STOP
 
 _ERRORS = (*state._ERRORS, pm.PrivateUnavailable)
 _COMMAND = re.compile(
-    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|time|forget|system|goals|work(?: on| off)?|archive|learning(?: forget| on| off| always| nights| goals)?))?[.!?]?",
+    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|time|forget|system|goals|coach(?: on| off)?|work(?: on| off)?|archive|learning(?: forget| on| off| always| nights| goals)?))?[.!?]?",
     re.I,
 )
 _GOALS = re.compile(
     r"(?:(?:show me|what are|tell me about) (?:your |the )?(?:learning|practice|improvement|growth|self-improvement) goals"
     r"|what (?:goals (?:did you set|have you set) for yourself|are you (?:trying to improve|working on improving)(?: right now)?))[.!?]?",
+    re.I,
+)
+_COACH = re.compile(
+    r"(?:are you (?:using|working with|getting help from) codex|what did codex suggest|how is (?:the )?(?:codex )?coaching going)[.!?]?",
     re.I,
 )
 _SYSTEM = re.compile(
@@ -450,6 +454,7 @@ def is_command(text):
         or _ASK.fullmatch(text)
         or _SYSTEM.fullmatch(text)
         or _GOALS.fullmatch(text)
+        or _COACH.fullmatch(text)
     )
 
 
@@ -493,10 +498,18 @@ def handle(text):
     request = _COMMAND.fullmatch(text)
     if (request and request[1] and request[1].lower() in ("goals", "learning goals")) or _GOALS.fullmatch(text):
         return nightly.goal_summary()
-    if not request and not _ASK.fullmatch(text) and not _SYSTEM.fullmatch(text):
+    if not request and not _ASK.fullmatch(text) and not _SYSTEM.fullmatch(text) and not _COACH.fullmatch(text):
         return _HELP
     command = request[1].lower() if request and request[1] else "show"
     try:
+        if command.startswith("coach") or _COACH.fullmatch(text):
+            if command == "coach off":
+                if nightly.coach.enable(False):
+                    return "I stopped new coaching requests and cleared the queue. Any comparison already underway finishes under its original rules."
+                return "No coaching session is enabled."
+            if command == "coach on" and not nightly.coach.enable(True):
+                return "Enable ongoing practice first with /life learning always."
+            return nightly.coach.summary()
         if command == "help":
             return _HELP
         if command == "archive":

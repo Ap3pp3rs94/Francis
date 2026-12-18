@@ -167,6 +167,18 @@ _AIMS = {
 }
 
 
+_ADVICE = {
+    "testing": "Codex suggested an approach. I’m comparing it locally.",
+    "adopted": "The Codex suggestion passed my independent check. I adopted it in Auto.",
+    "declined": "I tested the Codex suggestion and didn’t adopt it.",
+}
+
+
+def coach_text(tag):
+    engine, step = tag.split(".")
+    return engine.title() + " · " + _ADVICE[step]
+
+
 @dataclass(frozen=True)
 class Goal:
     """A result and its next test, derived from a saved cycle, never model prose."""
@@ -179,6 +191,7 @@ class Goal:
     models: int
     passed: int
     changed: int
+    advice: str = ""
 
     @property
     def evidence(self):
@@ -219,6 +232,8 @@ class Goal:
         yield self.title + " · " + self.detail
         yield f"First detail missed {self.first} times. Second detail missed {self.second} times."
         yield f"Comparisons finished · {self.passed}/2. Methods changed · {self.changed}."
+        if self.advice:
+            yield coach_text(self.advice)
 
 
 def _goals(rows):
@@ -226,14 +241,25 @@ def _goals(rows):
         raise ValueError
     goals = []
     for fields in rows:
-        if type(fields) is not list or len(fields) != 8:
+        if type(fields) is not list or len(fields) not in (8, 9):
             raise ValueError
         goal = Goal(*fields)
         if (
             type(goal.topic) is not str
             or goal.topic not in TITLES
             or goal.phase not in ("repair", "verify", "retest", "restore", "resolved")
-            or any(type(x) is not int for x in fields[1:2] + fields[3:])
+            or any(type(x) is not int for x in fields[1:2] + fields[3:8])
+            or len(fields) == 9
+            and (
+                type(goal.advice) is not str
+                or not re.fullmatch(r"(?:qwen|bolt)\.(?:testing|adopted|declined)", goal.advice)
+                or goal.advice.endswith(".adopted")
+                and not goal.changed
+                or goal.advice.endswith(".declined")
+                and not goal.passed
+                or goal.advice.endswith(".testing")
+                and goal.passed == 2
+            )
             or not 1 <= goal.cycle <= 2147483647
             or goal.models not in (1, 2)
             or not all(0 <= x <= 6 * goal.models for x in (goal.first, goal.second))

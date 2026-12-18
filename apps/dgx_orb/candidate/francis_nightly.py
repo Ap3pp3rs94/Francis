@@ -8,6 +8,7 @@ import re
 import sqlite3
 import time
 
+import francis_coach as coach
 import francis_drills as drills
 from francis_initiative import Initiative
 import francis_life_state as state
@@ -64,19 +65,19 @@ def _valid_key(key):
     return key in ("", *practice.TACTICS) or methods.valid(key)
 
 
-def _candidate(topic, prior, rows, slot, adaptive):
+def _candidate(topic, prior, rows, slot, adaptive, advice=""):
     """Keep old comparisons reproducible. Never build a method from assessment answers."""
     if not adaptive or not slot:
         return slot
     if slot == "scope":
         return "plain" if prior else "scope"
-    return methods.compose(topic, rows["base"], prior)
+    return advice or methods.compose(topic, rows["base"], prior)
 
 
-def _adopted(topic, prior, rows, adaptive):
+def _adopted(topic, prior, rows, adaptive, advice=""):
     # In adaptive cycles the two slots are a control and the new procedure.
     slot = practice.adopted(rows, "" if adaptive else prior)
-    return _candidate(topic, prior, rows, slot, adaptive)
+    return _candidate(topic, prior, rows, slot, adaptive, advice)
 
 
 def _instruction(topic, key):
@@ -91,7 +92,9 @@ def test_instruction(run, engine, step, rows):
         return _instruction(run["topic"], prior)
     adaptive = run.get("adaptive", False)
     slot = practice.winner(rows, "" if adaptive else prior) if step == "transfer" else step
-    return _instruction(run["topic"], _candidate(run["topic"], prior, rows, slot, adaptive))
+    return _instruction(
+        run["topic"], _candidate(run["topic"], prior, rows, slot, adaptive, run.get("advice", {}).get(engine, ""))
+    )
 
 
 def change_text(topic, key):
@@ -105,7 +108,8 @@ def change_text(topic, key):
 def _validate(book):
     if (
         type(book) is not dict
-        or set(book) - {"choice", "daytime", "always", "cycles"} != {"enabled", "first", "events", "history", "methods"}
+        or set(book) - {"choice", "daytime", "always", "cycles", "coaching", "proposal"}
+        != {"enabled", "first", "events", "history", "methods"}
         or type(book.get("always", False)) is not bool
         or type(book.get("cycles", [])) is not list
         or len(book.get("cycles", [])) > 32
@@ -119,6 +123,7 @@ def _validate(book):
         or set(book["methods"]) != set(practice.ENGINES)
     ):
         raise ValueError
+    coach.validate(book)
     if "choice" in book:
         when, token, topic = book["choice"]
         if (
@@ -159,7 +164,7 @@ def _validate(book):
                 raise ValueError
             prior_cycle = run["cycle"]
         if (
-            set(run) - ({"adaptive"} if repeat else set())
+            set(run) - ({"adaptive", "advice"} if repeat else set())
             != {"day", "scores", "posted", "prior", "topic", "reason", "count", "limited"}
             | ({"cycle"} if repeat else set())
             or type(run.get("adaptive", False)) is not bool
@@ -177,6 +182,18 @@ def _validate(book):
             or any(not _valid_key(v) for v in run["prior"].values())
         ):
             raise ValueError
+        if "advice" in run:
+            offered = run["advice"]
+            if (
+                not run.get("adaptive")
+                or type(offered) is not dict
+                or len(offered) != 1
+                or any(
+                    engine not in practice.ENGINES or not methods.valid(key) or key == run["prior"][engine]
+                    for engine, key in offered.items()
+                )
+            ):
+                raise ValueError
         practice._validate({k: run[k] for k in ("day", "scores", "posted")})
         previous = run["day"]
     for engine, saved in book["methods"].items():
@@ -185,7 +202,15 @@ def _validate(book):
         for topic, proof in saved.items():
             if (
                 type(proof) is not dict
-                or set(proof) - {"adaptive"} != {"day", "scores", "prior"}
+                or set(proof) - {"adaptive", "advice"} != {"day", "scores", "prior"}
+                or (
+                    "advice" in proof
+                    and (
+                        not proof.get("adaptive")
+                        or not methods.valid(proof["advice"])
+                        or proof["advice"] == proof["prior"]
+                    )
+                )
                 or not _valid_key(proof["prior"])
                 or type(proof.get("adaptive", False)) is not bool
             ):
@@ -193,6 +218,8 @@ def _validate(book):
             scores = {k: proof["scores"] if k == engine else {} for k in practice.ENGINES}
             practice._validate(dict(day=proof["day"], scores=scores, posted=False))
             if _method(book, engine, topic) in ("", "plain"):
+                raise ValueError
+            if "advice" in proof and _method(book, engine, topic) != proof["advice"]:
                 raise ValueError
 
 
@@ -212,6 +239,9 @@ def configure(enabled, today=None):
         if not book["first"] or enabled != book["enabled"]:
             book["first"] = ((today or date.today()) + timedelta(days=1)).isoformat()
             book.update(enabled=enabled, events=[])
+            if not enabled:
+                book.pop("proposal", None)
+                book.pop("coaching", None)
             book.pop("choice", None)
             if not enabled and "daytime" in book and not book["daytime"]["posted"]:
                 del book["daytime"]
@@ -294,7 +324,11 @@ def _misses(day):
 
 def _method(book, engine, topic):
     proof = book["methods"][engine].get(topic)
-    return _adopted(topic, proof["prior"], proof["scores"], proof.get("adaptive", False)) if proof else ""
+    return (
+        _adopted(topic, proof["prior"], proof["scores"], proof.get("adaptive", False), proof.get("advice", ""))
+        if proof
+        else ""
+    )
 
 
 def _retained(candidates):
@@ -447,6 +481,9 @@ def set_continuous(enabled):
         if not book or not book["enabled"] or type(enabled) is not bool:
             return False
         book["always"] = enabled
+        if not enabled:
+            book.pop("proposal", None)
+            book.pop("coaching", None)
         _save(book)
         return True
     finally:
@@ -534,6 +571,8 @@ def begin_continuous(today):
             prior={key: _method(book, key, topic) for key in practice.ENGINES},
             scores={key: {} for key in practice.ENGINES},
         )
+        if advice := coach.take(book, topic):
+            run["advice"] = advice
         book["cycles"] = cycles[-31:] + [run]
         _save(book)
         return run
@@ -560,6 +599,10 @@ def continuous_result(run):
         lines.append(f"{key.title()} · Current method {before}/12, alternative {after}/12. " + verb)
     if goal := _goal(run):
         lines.append(goal.detail)
+        if goal.advice:
+            import francis_growth as growth
+
+            lines.append(growth.coach_text(goal.advice))
     return "\n".join(lines)
 
 
@@ -584,6 +627,10 @@ def continuous_summary():
         ]
         if goal := _goal(run):
             lines.extend((goal.evidence, goal.detail))
+            if goal.advice:
+                import francis_growth as growth
+
+                lines.append(growth.coach_text(goal.advice))
         if previous := next((r for r in reversed(cycles[:-1]) if complete(r)), None):
             lines.append("Most recent finished comparison\n" + continuous_result(previous))
         return "\n".join(lines)
@@ -655,7 +702,13 @@ def begin(today):
 
 
 def _gain(run, engine):
-    return _adopted(run["topic"], run["prior"][engine], run["scores"][engine], run.get("adaptive", False))
+    return _adopted(
+        run["topic"],
+        run["prior"][engine],
+        run["scores"][engine],
+        run.get("adaptive", False),
+        run.get("advice", {}).get(engine, ""),
+    )
 
 
 def _goal(run):
@@ -674,7 +727,9 @@ def _goal(run):
         phase = "repair" if any("0" in r["check"] for r in run["scores"].values()) else "resolved"
     else:
         phase = "repair" if first + second else "verify"
-    return growth.Goal(run["topic"], run["cycle"], phase, first, second, len(rows), len(done), len(changes))
+    return growth.Goal(
+        run["topic"], run["cycle"], phase, first, second, len(rows), len(done), len(changes), coach.status(run)
+    )
 
 
 def _goals(book, day):
@@ -683,6 +738,8 @@ def _goals(book, day):
         for run in reversed(book.get("cycles", [])):
             if run["day"] <= day and run["topic"] not in goals and (g := _goal(run)):
                 goals[g.topic] = [g.topic, g.cycle, g.phase, g.first, g.second, g.models, g.passed, g.changed]
+                if g.advice:
+                    goals[g.topic].append(g.advice)
     return list(goals.values())
 
 
@@ -791,7 +848,7 @@ def save_run(run):
         if not _always(book) or not book.get("cycles") or book["cycles"][-1]["cycle"] != run["cycle"]:
             raise ValueError
         original = book["cycles"][-1]
-        if run.get("adaptive") != original.get("adaptive"):
+        if run.get("adaptive") != original.get("adaptive") or run.get("advice") != original.get("advice"):
             raise ValueError
         if any(run[k] != original[k] for k in ("day", "topic", "reason", "prior")):
             raise ValueError
@@ -816,6 +873,8 @@ def save_run(run):
                 proof = dict(day=run["day"], scores=scores, prior=run["prior"][engine])
                 if run.get("adaptive"):
                     proof["adaptive"] = True
+                if engine in run.get("advice", {}) and _gain(run, engine) == run["advice"][engine]:
+                    proof["advice"] = run["advice"][engine]
                 book["methods"][engine][run["topic"]] = proof
     _save(book)
 
