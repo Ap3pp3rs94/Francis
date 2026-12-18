@@ -11,11 +11,16 @@ HERE = Path(__file__).resolve().parent
 LIMIT = 262144  # FieldReloader's source limit, in bytes
 SUPPORT = (
     HERE.parent / "candidate" / "francis_activity.py",
+    HERE.parent / "candidate" / "francis_focus.py",
+    HERE.parent / "candidate" / "francis_chat_state.py",
     HERE / "francis_map_activity.py",
     HERE / "francis_live_panel.py",
     HERE / "francis_lanes.py",
     HERE / "francis_activity_graph.py",
     HERE / "francis_work_map.py",
+    HERE / "francis_compact_hook.py",
+    HERE / "francis_wake.py",
+    HERE / "francis_synapses.py",
 )
 
 # Each anchor must be an entire, direct statement in its original scope.
@@ -24,9 +29,10 @@ HOOKS = (
         None,
         "import map_signals",
         "",
-        "import francis_work_map as map_activity\n_feed = map_activity.Feed()\nactivity_rect = map_activity.activity_rect\n"
+        "import francis_work_map as map_activity\nfrom francis_synapses import Feed as AttentionFeed\n"
+        "_feed = AttentionFeed()\nactivity_rect = map_activity.activity_rect\n"
         "def activity_target(w,h,detail,x,y):\n    return map_activity.target(inspector_rect(w,h),detail,x,y)\n"
-        "def enable_live_overlay():\n    _feed.overlay = True\n"
+        "def enable_live_overlay():\n    _feed.enable()\n"
         "def live_activity(c,w,h,frame,shift,selected):\n    _feed.present(c,w,h,frame,shift,selected,console,Node)",
     ),
     (
@@ -73,7 +79,7 @@ HOOKS = (
 
 def integrate(text: str) -> str:
     """Insert the display hooks into the supported renderer without importing or running it."""
-    if "map_activity" in text or "_feed" in text:
+    if "map_activity" in text or "_feed" in text or "AttentionFeed" in text:
         raise ValueError("Renderer already includes activity hooks or conflicting names.")
     tree = ast.parse(text)
     lines = text.split("\n")

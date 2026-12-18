@@ -306,7 +306,7 @@ class Invitation(Gtk.Box):
             widget.show()
 
 
-from francis_reply_stream import PHASE  # noqa: E402
+from francis_reply_stream import PHASE, STEPS  # noqa: E402
 
 
 class StatusMark(Gtk.DrawingArea):
@@ -314,6 +314,7 @@ class StatusMark(Gtk.DrawingArea):
 
     _states = {
         **dict.fromkeys(PHASE.values(), "pending"),
+        **dict.fromkeys(STEPS.values(), "working"),
         "Ready": "ready",
         "Sending…": "pending",
         "Waiting for Francis…": "pending",
@@ -342,6 +343,16 @@ class StatusMark(Gtk.DrawingArea):
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
         cr.set_line_join(cairo.LINE_JOIN_ROUND)
         cr.set_line_width(1.25)
+        if status == "working":
+            cr.set_source_rgb(0.38, 0.94, 0.77)
+            cr.move_to(-5, -2.5)
+            cr.line_to(0, 2.5)
+            cr.line_to(5, -2.5)
+            cr.stroke()
+            for x, y in ((-5, -2.5), (0, 2.5), (5, -2.5)):
+                cr.arc(x, y, 1.85, 0, math.tau)
+                cr.fill()
+            return False
         if status == "error":
             cr.set_source_rgb(0.94, 0.72, 0.68)
         elif status in ("sent", "ready"):

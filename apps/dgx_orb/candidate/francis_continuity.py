@@ -12,6 +12,7 @@ import stat
 import francis_models as models
 import francis_direction as direction
 import francis_business as business
+import francis_notice as map_notice
 
 IDENTITY = (
     "You are Francis, the user’s personal AI companion and engineering partner. "
@@ -118,6 +119,7 @@ def _select(rows, body, thread=None):
         if (
             not all(type(x) is str and 0 < len(x) <= 4000 for x in (q, a))
             or business.is_command(q)
+            or map_notice.intent(q)
             or not tracking.keep(q, a)
         ):
             # Model switches are transparent. A private command or retired goal is a topic boundary.

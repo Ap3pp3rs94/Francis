@@ -130,6 +130,23 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-17 - Reply and Orb respond to the same live activity
+
+The [chat and map](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)
+share fixed phase and engine codes. A selection guides the blue light. Real
+changes briefly brighten active connections. With chat context enabled,
+ordinary local replies can use the currently selected category and active
+work. A disabled desktop action reports only quiet, focused or sending.
+These cues reveal application activity, not neural activation measurements.
+
+Both builds passed 380 isolated tests across 40 suites and four dry runs.
+Tests covered selection changes, multiple local engines, the paused map,
+the compact Orb and the actual GTK status widget. The installed desktop
+reported both processes current after relaunch. A local Bolt reply identified
+compact view and produced matching chat and map status before clearing.
+The test dispatched no tools and left the transcript count unchanged.
+Very short transitions can still finish between samples.
+
 ### 2026-12-17 - Live-only activity branch on the DGX Orb
 
 The [map](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)

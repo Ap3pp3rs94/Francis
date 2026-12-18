@@ -170,6 +170,29 @@ class ReplyPipe(unittest.TestCase):
         self.assertEqual(self.deliver(ACK, dict(type="progress", phase="response"), BUSY), BUSY)
         self.assertEqual(self.progress, [stream.PHASE["accepted"], stream.PHASE["response"]])
 
+    def test_chat_and_activity_share_one_source(self):
+        steps = []
+        active = chat._ReplyActivity(
+            lambda step, engine: steps.append(dict(type="progress", phase="response", step=step, engine=engine))
+        )
+        with patch.object(chat.activity, "emit") as emit:
+            active.show("reading")
+            active.show("thinking", "qwen")
+            emit.assert_called_with("reply", "thinking", engine="qwen")
+            active.show("answering")
+            active.show("complete")
+        answer = dict(BUSY, status="complete", text="Fixture answer")
+        self.assertEqual(self.deliver(ACK, *steps, answer), answer)
+        self.assertEqual(self.progress[1:], ["Reading your message", "Thinking · Qwen", "Writing a reply · Qwen"])
+
+    def test_chat_steps_cannot_smuggle_content_or_reset_dispatch(self):
+        row = dict(type="progress", phase="response", step="thinking", engine="qwen")
+        for edit in (dict(engine="PRIVATE"), dict(step=[]), dict(step="PRIVATE"), dict(text="PRIVATE")):
+            self.assertIsNone(stream._step(dict(row, **edit), ACK))
+        self.assertIsNone(stream._step(row, dict(ACK, session_id="different")))
+        with self.assertRaises(ValueError):
+            self.deliver(ACK, dict(type="progress", phase="move"), row, BUSY)
+
     def test_normal_reply_still_works(self):
         answer = dict(BUSY, status="complete", text="Fixture answer")
         self.assertEqual(self.deliver(ACK, answer), answer)

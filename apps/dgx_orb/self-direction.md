@@ -24,9 +24,19 @@ Open the main map and select **Find → Live activity** or click the activity st
 | Prediction | Checking pending forecasts against evidence |
 | Business | Working on offers, ATOM checks or a paper simulation |
 
-Green indicates work in progress. The links show how activities are grouped. They do not imply that one caused another. The active Reply has a colored time bar and up to 12 timed steps. It clears when the turn ends. **Quiet** means no active work was reported. A stale display clears old signals while it waits for a fresh sample.
+Select a point and watch the blue glint on the Orb turn toward it. Ask **“What am I looking at?”** or **“Why is this lit up?”** in Reply. A selection by itself starts no work. An answer about your selection uses the category of the visible point. During a change of view, Francis may say he cannot verify a selection.
 
-The branch follows the visible map as you rotate, pan or zoom. The integrated shell checks for updates about four times a second, including while rotation is paused. Work shorter than a sample can finish between frames. The live map never holds a finished job open to make it visible. Use `/judgment history` or `/judgment predictions` in Reply for past results.
+When you focus the conversation beside the Orb, a blue speech bubble appears. While Francis works on your reply, the bubble turns green. The chat footer shows the current step and model, including a switch to a different local engine. The window shares only whether it has focus, is sending or is quiet, through a read-only indicator in your desktop session. Drafts and keystrokes stay out of this signal.
+
+With **Include context when I send a message** enabled, ordinary conversation can use the selected map category and active work. Try selecting **Prediction** and asking **“How does this one work?”** Switch to **Business** and ask **“And this one?”** The local model gets a fresh reading for each turn. The setting stays off by default. Tool requests and special commands keep their separate routes.
+
+A **brief flash** marks a new step on its branch. Steady green means work is in progress. The compact Orb shows a small light per active lane. A new live Hermes turn or running task can also brighten its own point on the open map. Routine refreshes and unchanged heartbeats do not retrigger flashes. Ask **“What’s firing?”** for a description of current work. These signals come from application events. Individual model neurons are outside the scope of this display.
+
+The links show how activities are grouped. They do not imply that one caused another. The active Reply has a colored time bar and up to 12 timed steps. It clears when the turn ends. **Quiet** means no active work was reported. A stale display clears old signals while it waits for a fresh sample.
+
+The branch follows the visible map as you rotate, pan or zoom. A background worker checks the activity directory timestamp about every 40 milliseconds while visible. It reads the feed on a change and at least every quarter second for expiry, even while rotation is paused. The other sources retain their regular snapshot cadence. Very short steps can finish between samples. The display never holds a finished job open to make it visible. Use `/judgment history` or `/judgment predictions` in Reply for past results.
+
+Direct map questions can check the current point even when automatic context is off. Reply uses a same-user Linux socket. The renderer sends only a fixed category and renderer revision on request. The map shares no point title, identifier, coordinates or screen content. The normal local Reply transcript includes the exchange. Later model prompts skip the direct lookup so a past selection cannot stand in for the current one.
 
 The local feed at `~/.local/share/francis/activity` contains fixed activity codes, engine names, broad topics, review numbers, process identifiers and timing. It excludes messages, tool arguments, amounts, customer records and model prose. The map only displays current work. It ignores recent outcomes still kept in local storage, signals from earlier boots, inactive processes and active signals older than 150 seconds.
 

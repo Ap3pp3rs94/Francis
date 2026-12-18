@@ -16,13 +16,13 @@ This runs isolated tests and scenario dry runs with a disposable home. The [rele
 
 ## Activity map integration
 
-The [live strip and inspector](self-direction.md#live-activity-on-the-map) read local activity while the map is visible. From `apps/dgx_orb`, use the [attachment helper](map/attach.py) with an unmodified copy of the compatible Linux Orb renderer. For an upgrade, start from the backup made before adding map activity.
+The [Orb and map](self-direction.md#live-activity-on-the-map) respond to local work while visible. From `apps/dgx_orb`, use the [attachment helper](map/attach.py) with an unmodified copy of the compatible Linux Orb renderer. For an upgrade, start from the backup made before adding map activity.
 
 ```sh
 /usr/bin/python3 -IB map/attach.py /path/to/activity_field.py ~/francis-map-review
 ```
 
-The helper checks the renderer structure and stages seven files in a new private folder. It refuses ambiguous or repeated hooks. Back up the originals and verify the staged files with the host loader. Install the six support modules beside the renderer first, then replace `activity_field.py` atomically. Use matching versions of `francis_activity.py` and `francis_judgment.py` in Reply. Open **Find → Live activity** on the main map.
+The helper checks the renderer structure and stages the renderer and its support modules in a new private folder. It refuses ambiguous or repeated hooks. Back up the originals and verify the staged files with the host loader. Install all support modules beside the renderer first, then replace `activity_field.py` atomically. Install the matching Reply candidate modules as a set. The running conversation window needs a relaunch to pick up the chat and status changes. Open **Find → Live activity** on the main map.
 
 For the live graph overlay, clickable strip and six inspector tabs, stage the original, unmodified shell separately using the [shell helper](map/attach_control.py). A renderer-only installation updates graph highlights on the slower graph snapshot clock and supports navigation through Find.
 

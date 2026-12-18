@@ -20,6 +20,7 @@ import francis_companion as companion  # noqa: E402
 from francis_visit_receipt import Tracker  # noqa: E402
 import francis_public_web as public_web  # noqa: E402
 import francis_models as models  # noqa: E402
+import francis_notice as map_notice  # noqa: E402
 import francis_continuity as continuity  # noqa: E402
 import francis_direction as direction  # noqa: E402
 import francis_business as business  # noqa: E402
@@ -365,6 +366,7 @@ def context(rows):
         and r["status"] == "complete"
         and not models.parse(r["body"])
         and not business.is_command(r["body"])
+        and not map_notice.intent(r["body"])
     }
     pairs = []
     for r in rows:
@@ -382,6 +384,12 @@ def _progress(phase):
     print(json.dumps(dict(type="progress", phase=phase)), file=sys.__stdout__, flush=True)
 
 
+def _chat_step(phase, engine):
+    # Older chat windows understand "response" and ignore the two extra fields.
+    frame = dict(type="progress", phase="response", step=phase, engine=engine)
+    print(json.dumps(frame), file=sys.__stdout__, flush=True)
+
+
 def _arguments(raw):
     def unique(pairs):
         out = dict(pairs)
@@ -394,7 +402,7 @@ def _arguments(raw):
     return value
 
 
-def _prompt(text, extra, tools, history, choice=None, managed=True):
+def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversation=True):
     body = companion.bubble_body(text)
     _ok(body and text.startswith(companion.BUBBLE))
     choice = choice or models.Choice("bolt", False)
@@ -427,11 +435,22 @@ def _prompt(text, extra, tools, history, choice=None, managed=True):
         "Reply receives typed input, no microphone. An HTTPS address can be opened in "
         "the separate Orb browser. No general search API, shell, arbitrary file access, or general "
         "text-to-3D/image generation is offered here. Never invent policy, rate limits or missing permissions. "
-        "Describe capabilities only when asked. Never promise future actions or claim background jobs. "
+        "Describe capabilities only when asked. Never promise future actions or invent background work. "
         "Do not print raw receipts, tool identifiers or coordinates unless explicitly requested. "
         "Do not end with an invitation, menu or what-to-work-on question. Ask only for a specific missing fact that blocks the request. "
         "For a public lookup, report what was verified on this turn. Keep answers brief. No reasoning text."
     )
+    if conversation and not tools and not (extra or {}).get("question"):
+        system += (
+            "\nYou are speaking in Francis’s Reply chat beside your Orb. Your compact Orb and expanded map "
+            "can show this reply’s steps. The green chat bubble marks work in progress. A flash marks a change "
+            "of step. Your light turns toward a selected point. "
+            "Never infer the current selection or active work from earlier messages."
+        )
+        if not STOP.exists():
+            system += map_notice.grounding(
+                HERE / "runtime/conversation", STOP.parents[1] / "overlay-galaxy-status.json"
+            )
     messages = [dict(role="system", content=system)]
     for q, a in history:
         _ok(all(type(x) is str and 0 < len(x) <= 4000 for x in (q, a)))
@@ -447,9 +466,9 @@ def _specs(specs):
     ]
 
 
-def respond(text, extra, history, progress=_progress, *, input_id=None, keep_warm=False):
+def respond(text, extra, history, progress=_progress, *, input_id=None, keep_warm=False, chat_step=None):
     """Never delegate the inference decision to a provider-resolving agent."""
-    status = _ReplyActivity()
+    status = _ReplyActivity(chat_step)
     terminal = "unavailable"
     try:
         status.show("reading")
@@ -467,11 +486,14 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
 
 
 class _ReplyActivity:
-    """Only fixed phase names and a verified local engine key reach the map."""
+    """Send the same bounded phase to the map and the submitting chat window."""
 
     engine = ""
     outcome = "complete"
     failed = False
+
+    def __init__(self, chat_step=None):
+        self.chat_step = chat_step
 
     def show(self, phase, engine=None):
         if engine in ("auto", "bolt", "qwen", "flash"):
@@ -480,6 +502,12 @@ class _ReplyActivity:
             activity.emit("reply", phase, engine=self.engine)
         except Exception:
             pass  # A broken map must never interrupt a turn or trigger a retry.
+        if self.chat_step and phase in activity.ACTIVE and phase != "using_tool":
+            # A tool already reports a more specific progress message.
+            try:
+                self.chat_step(phase, self.engine)
+            except (OSError, ValueError):
+                pass
 
 
 def _respond(text, extra, history, progress, input_id, keep_warm, status):
@@ -495,9 +523,17 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
     _ok(body)
     remaining()
     # A long-running Reply window may still have the old context() in memory.
-    history = [(q, a) for q, a in history if models.parse(q) is None and not business.is_command(q)]
+    history = [
+        (q, a)
+        for q, a in history
+        if models.parse(q) is None and not business.is_command(q) and not map_notice.intent(q)
+    ]
     purpose = brief = investigation = None
     if not (extra or {}).get("question"):
+        request = map_notice.intent(body)
+        if request:
+            answer = map_notice.answer(request, STOP.parents[1] / "overlay-galaxy-status.json")
+            return dict(status="complete", text=answer, orb_tools_completed=[])
         investigation = judgment.handle(body)
         if isinstance(investigation, str):
             if investigation == judgment._UNAVAILABLE:
@@ -596,7 +632,7 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
                 dict(role="user", content=brief or "Choose a measurable business opportunity and draft an offer."),
             ]
         else:
-            messages = _prompt(text, extra, specs, history, choice, engine is bolt)
+            messages = _prompt(text, extra, specs, history, choice, engine is bolt, conversation=not purpose)
             if re.search(
                 r"\b(?:atom|ventures?|business(?:es)?|revenue|paid product|portfolios?|trading|profit)\b", body, re.I
             ):
@@ -803,7 +839,9 @@ def main():
     ids = dict(session_id="francis-local", admission_id=ident)
     with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
         print(json.dumps(dict(type="accepted", **ids)), file=sys.__stdout__, flush=True)
-        result = respond(text, context[0] if context else None, history, input_id=ident, keep_warm=True)
+        result = respond(
+            text, context[0] if context else None, history, input_id=ident, keep_warm=True, chat_step=_chat_step
+        )
     return dict(type="result", **ids, **result)
 
 

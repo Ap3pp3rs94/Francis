@@ -329,8 +329,13 @@ class Center:
                 self.coordinator = None
                 self.review_health = None
         if app and self.local_review:
-            # Expose just whether this build has the native route. No chat content,
-            # state, workspaces or callable actions are published to the session.
+            try:
+                from francis_chat_state import publish
+
+                publish(app, bubble)
+            except (ImportError, RuntimeError, TypeError, GLib.Error):
+                pass  # Keep Reply available during a mixed-version update.
+            # These additional flags describe which local routes are installed.
             try:
                 from francis_room_view import open_chat
 
@@ -437,7 +442,7 @@ class Center:
         self.switch(content, "chat_context", "Include context when I send a message")
         line(
             content,
-            "If enabled, your saved goal and recent supported app category can accompany your messages to the selected local model. Type /model in Reply to see your options. No automatic sends.",
+            "When enabled, your saved goal, recent app category, selected map category and active lanes can accompany ordinary messages to your local model. You choose when to send. Type /model in Reply for options.",
         )
         add(content, Gtk.Separator())
         line(content, "Voice", "minor")

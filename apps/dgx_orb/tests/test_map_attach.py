@@ -72,7 +72,7 @@ class MapHooks(unittest.TestCase):
             zoom_rect=lambda w, h: (w, h),
             attach_connections=lambda rows, *_: rows,
         )
-        with patch.dict(sys.modules, map_signals=SimpleNamespace(), francis_work_map=module):
+        with patch.dict(sys.modules, map_signals=SimpleNamespace(), francis_work_map=module, francis_synapses=module):
             exec(attach.integrate(FIXTURE), env)
         feed.limit.return_value = 0
         self.assertEqual(env["inspector_scroll_limit"](900, 700, None), 0)
@@ -106,7 +106,7 @@ class MapHooks(unittest.TestCase):
         feed.paint.assert_called_once_with(None, 900, 700, console)
         self.assertEqual(env["draw_labels"](900, 700)[-1], (10, 20, 30, 40))
         env["enable_live_overlay"]()
-        self.assertTrue(feed.overlay)
+        feed.enable.assert_called_once_with()
         env["live_activity"](None, 900, 700, {}, (3, 4), None)
         feed.present.assert_called_once_with(None, 900, 700, {}, (3, 4), None, console, str)
         feed.scene.return_value = True
@@ -123,6 +123,7 @@ class MapHooks(unittest.TestCase):
             FIXTURE.replace("    console.zoom", "    if scale:\n        console.zoom"),
             FIXTURE.replace("    if not ref", "    if not ref:return head,lines\n    if not ref"),
             FIXTURE + "import map_signals\n",
+            FIXTURE + "AttentionFeed = 0\n",
             FIXTURE + "def snapshot(): pass\n",
             FIXTURE + "##" + ("x" * attach.LIMIT),
         ):
@@ -153,6 +154,11 @@ class PrivateStage(unittest.TestCase):
             {
                 "activity_field.py",
                 "francis_activity.py",
+                "francis_focus.py",
+                "francis_chat_state.py",
+                "francis_synapses.py",
+                "francis_compact_hook.py",
+                "francis_wake.py",
                 "francis_map_activity.py",
                 "francis_live_panel.py",
                 "francis_lanes.py",

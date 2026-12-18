@@ -484,7 +484,15 @@ class OrbMessageBubble:
             self._drop_recovery()
         self._card_edited = edited
         self._card_mode = bool(enabled)
+        self._notify_reply()
         self._sync_send()
+
+    def _notify_reply(self):
+        if listener := getattr(self, "_reply_state", None):
+            try:
+                listener(bool(self._waiting or self._pending is not None), bool(self._card_mode or self._card_edited))
+            except (RuntimeError, TypeError, GLib.Error):
+                self._reply_state = None  # A visual failure must not prevent a send.
 
     def _sync_send(self):
         waiting = self._waiting and self._answering is None
@@ -534,6 +542,7 @@ class OrbMessageBubble:
             )
         self._waiting = waiting
         self._answering = question
+        self._notify_reply()
         self._sync_send()
 
     def _draft_key(self, _entry, event):
@@ -633,6 +642,7 @@ class OrbMessageBubble:
             return
         self._drop_recovery()
         self._pending = text
+        self._notify_reply()
         self.empty.reset()
         self._update_invitation()
         self.entry.set_editable(False)
@@ -832,6 +842,7 @@ class OrbMessageBubble:
         if self._closed or self._pending is None:
             return False
         text, self._pending = self._pending, None
+        self._notify_reply()
         self.entry.set_editable(True)
         self._update_invitation()
         self._sync_send()

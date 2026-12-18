@@ -6,6 +6,23 @@ import selectors
 import subprocess
 import time
 
+from francis_activity import ACTIVE
+
+
+STEPS = {
+    (code, key): ("Reading your message" if code == "reading" else label) + (" · " + engine if engine else "")
+    for code, (label, _) in ACTIVE.items()
+    for key, engine in (("", ""), ("auto", ""), ("bolt", "Bolt"), ("qwen", "Qwen"), ("flash", "Flash"))
+}
+
+
+def _step(row, accepted):
+    if accepted.get("session_id") != "francis-local" or set(row) != {"type", "phase", "step", "engine"}:
+        return None
+    if isinstance(row["step"], str) and isinstance(row["engine"], str):
+        return STEPS.get((row["step"], row["engine"]))
+    return None
+
 
 PHASE = {
     "accepted": "Francis received your message…",
@@ -141,6 +158,8 @@ def receive(command, payload, progress=None, *, timeout=158):
                             # preview. It cannot establish motion or success.
                             if phase == "response" and prior == "approach":
                                 progress("Waiting for arrival…")
+                            elif phase == "response":
+                                progress(_step(row, accepted) or PHASE[phase])
                             else:
                                 progress(PHASE[phase])
                         prior = phase
