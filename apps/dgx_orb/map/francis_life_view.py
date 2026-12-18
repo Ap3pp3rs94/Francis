@@ -281,7 +281,8 @@ def _journal(update):
     if outlook.topics:
         items.append(panel.Line("section", "PRACTICE", "", "CYAN"))
         if outlook.topic:
-            items.append(panel.Line("title", "Possible lesson · " + growth.TITLES[outlook.topic]))
+            label = "Chosen for tonight · " if outlook.basis == "requested" else "Possible lesson · "
+            items.append(panel.Line("title", label + growth.TITLES[outlook.topic]))
             items.append(panel.Line("body", growth.REASONS[outlook.basis]))
         if outlook.history:
             last = outlook.history[0]

@@ -158,6 +158,14 @@ class GrowthChannel(unittest.TestCase):
 
 
 class ProjectionValidation(unittest.TestCase):
+    def test_requested_practice_has_no_manufactured_signal(self):
+        plan = dict(progress(), topic="evidence", basis="requested", count=0, days=0)
+        view = growth.decode(growth.project("", plan))
+        self.assertIn("Chosen for tonight", next(view.describe("evidence")))
+        for key in ("days", "count"):
+            with self.assertRaises(ValueError):
+                growth.decode(growth.project("", dict(plan, **{key: 1})))
+
     def test_reject_invalid_status_counters_topics_and_sequences(self):
         for position, invalid in (
             (0, "published title"),

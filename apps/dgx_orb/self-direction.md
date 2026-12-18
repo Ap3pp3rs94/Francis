@@ -99,6 +99,10 @@ The automatic preload predictor keeps up to 64 local timing samples and hashed t
 
 ### Nightly practice
 
+Ask **“Choose a different skill to practice tonight”** to have Francis choose one of his five exercises. He skips the last skill and any choice already waiting. He looks for another difficulty first. Otherwise he picks a skill he has tested least recently, favoring evidence checks when tied. **Life journal** shows the choice separately from scores and observed difficulties. Asking about his ability to learn leaves the plan unchanged.
+
+The choice applies to one overnight run. Francis stores the local date, the topic and a hash of the request identifier. He checks that the exchange is complete and retained before using the choice. Deleting the request before the run or turning off nightly practice cancels the choice. A new request replaces it. The normal idle, privacy and Auto requirements still apply. If the run is missed, Francis returns to ordinary selection on the following night.
+
 Reply and the map read the same private practice results. You can acknowledge a morning report, ask “What did you miss?”, switch models, then ask “Did it help?” Short follow-ups use a recent verified exchange. For a broader question, Francis can give the local model the relevant comparison. He checks the practice record again instead of treating a pasted report as proof.
 
 If his latest reply denies a lesson he can verify, the journal watcher can send one private correction. It needs a matching report from today in the last 15 messages, an uninterrupted conversation and permission to speak. An unrelated new turn cancels that correction. The original exchange stays intact. Clearing practice records removes this source of recall. Messages already delivered remain in Reply.

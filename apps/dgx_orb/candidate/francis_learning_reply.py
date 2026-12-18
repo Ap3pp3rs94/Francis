@@ -16,6 +16,57 @@ import francis_practice as practice
 import francis_practice_cases as cases
 
 _ERRORS = nightly._ERRORS
+_PICK = re.compile(
+    r"(?:(?:thanks|thank you|awesome|great|good|nice|cool|okay|ok|perfect|now|so|sure|hey|francis|please) )*"
+    r"(?:(?:(?:can|could|would|will|why don't) you|i (?:want|need) you to|let's) )?(?:please )?(?:try (?:to )?)?"
+    r"(?:(?:pick(?:ing)?|choos(?:e|ing)|select(?:ing)?|find(?:ing)?|decid(?:e|ing)(?: on)?) "
+    r"(?:(?:something(?: else| new| different)?|(?:a |an |the |your )?(?:new |different |next |other )?(?:topic|skill|thing)|another (?:skill|topic|thing)) to (?:learn|practice|study)"
+    r"|(?:a |the |your )?(?:new |different |next )?(?:lesson|practice topic)|another (?:lesson|practice topic)|what (?:you want )?to (?:learn|practice|study)(?: next)?)"
+    r"|(?:learn|practice|study) something (?:new|else|different))"
+    r"(?: (?:for (?:tonight|yourself)|on your own|tonight|next|please|francis))?(?: and tell me (?:why|what you picked))?"
+)
+_ABILITY = re.compile(
+    r"(?:(?:so|francis|but|hey|really) )*(?:(?:how )?(?:can|do|could) you (?:actually |really |still )?"
+    r"(?:learn(?: (?:new things|new skills|something new|anything|from me|on your own|from your mistakes|over time|by yourself))?"
+    r"|(?:improve|teach|train) yourself|(?:expand|improve) your capabilities|get better(?: over time)?)"
+    r"|what (?:else )?can you (?:learn|practice|study)|are you (?:able to|capable of) learn(?:ing)?(?: new things)?"
+    r"|how (?:does your learning|does nightly practice) work)"
+)
+_PLAN = re.compile(
+    r"(?:(?:so|and|ok|okay|but) )?(?:what (?:did you|have you) (?:pick|choose|decide|select|chosen|picked)(?: to learn| for tonight)?"
+    r"|why (?:that(?: one| topic| lesson)?|did you (?:pick|choose) (?:that|it))|what will you test|how will you (?:test|practice) (?:that|it))"
+)
+_LIMITS = re.compile(
+    r"\b(?:i (?:can(?:not|['’]t)|am (?:unable|not able) to|don['’]t) (?:actually |really )?learn(?: new (?:things|skills)| anything)?"
+    r"|i (?:have no|don['’]t have (?:the |any )?) ?(?:ability|capacity) to learn"
+    r"|(?:i['’]m|i am|my memory is) (?:only )?limited to (?:what['’]s available in )?(?:this|the current) (?:session|conversation|chat))\b",
+    re.I,
+)
+_INVENTED = re.compile(
+    r"\b(?:i (?:can|am able to)|my capabilities include|i['’]m able to)\b[^.!?\n]{0,190}"
+    r"\b(?:generat(?:e|ing)|render(?:ing)?|creat(?:e|ing)) (?:any |custom |new )?(?:images?|3d models?)\b|"
+    r"\bi can (?:access|read|change|edit|manage) (?:any|all)(?: of)? (?:the |your )?files\b",
+    re.I,
+)
+_EXPERIMENTS = {
+    "correction": "I’ll change one part of a plan and check that the rest survives a model switch.",
+    "constraints": "I’ll check whether I can follow several requirements at once without losing one.",
+    "numbers": "I’ll check totals and units against answers I can calculate independently.",
+    "reference": "I’ll test whether I can keep similar names and dates attached to the right records.",
+    "evidence": "I’ll see if I can spot when a report says a test started but gives no proof it passed.",
+}
+_FEATURES = (
+    "I can review local records, check public sources, prepare private work and practice skills between chats. "
+    "I can work through specific app controls when available. I don’t have unrestricted file access or a general image or 3D generator in Reply."
+)
+_LEARNING = (
+    "I can practice skills between chats. I choose a topic, test a different approach on fresh examples "
+    "and use it in Auto only if it improves the score without losing a correct detail. "
+    "That changes how I answer. It doesn’t retrain the models or give me new tools."
+)
+_REPAIR = "I was wrong to say I couldn’t learn. I can practice between chats. "
+_TOOLS = "I also overstated my tools. I have specific app controls here, without general image generation, 3D generation or unrestricted file access. "
+_UNSAVED = "I couldn’t verify and save a new lesson. I left the existing practice plan alone."
 _ACK = re.compile(
     r"(?:(?:good morning|morning|hi|hello|hey|wow|nice|great|so|well done|thanks|thank you|francis|so far so good|pretty good|i'm good|i am good|all good) )*"
     r"(?:(?:i (?:can )?(?:see|saw|noticed|hear|heard)|looks like|it seems|sounds like|i'm glad|glad) (?:that )?)?"
@@ -39,12 +90,15 @@ _NEXT = re.compile(
     r"(?:what (?:will you|are you (?:going to|planning to)|do you need to) (?:learn|practice|study)(?: next| tonight)?|what are you (?:learning|practicing|studying) tonight|where are you struggling|what are you struggling with)"
 )
 _RELATED = re.compile(
-    r"\b(?:your (?:morning report|nightly|practice|lesson|training|learning)|you (?:learn|learned|learnt|practiced|studied|did some learning)|overnight (?:practice|learning|report)|model switch|your practice results)\b",
+    r"\b(?:your (?:morning report|nightly|(?:next |last |overnight )?(?:practice|lesson|training|learning))"
+    r"|you(?:['’](?:ve|re|ll|d))? (?:(?:already|actually|recently|just|will|have|been|were|are|still|also|really|can|could) ){0,4}"
+    r"(?:learn(?:ed|t|ing)?|practic(?:e|ed|ing)|stud(?:y|ied|ying)|did some learning)"
+    r"|(?:overnight|nightly|tonight['’]s) (?:practice|learning|lesson|report)|model switch)\b",
     re.I,
 )
 _REFERENCE = re.compile(
     r"\b(?:the (?:alternative|results?|report|lesson|scores?|method|examples?)|qwen|bolt|missed|improve|changed|try next)\b|"
-    r"^(?:how|why|what|could|would|can|will|does|did|tell me|explain)\b.*\b(?:that|those|this|it|last night)\b",
+    r"^(?:how|why|what|could|would|can|will|does|did|tell me|explain)\b.*\b(?:that|those|this|it|last night|tonight|your plan)\b",
     re.I,
 )
 _OLDER = "I can’t confirm a new result for last night. My latest verified record is older. "
@@ -64,10 +118,67 @@ def _plain(text):
 
 def direct(text):
     q = _plain(text)
-    return bool(_ACK.fullmatch(q) or _NEXT.fullmatch(q))
+    return bool(_ACK.fullmatch(q) or _NEXT.fullmatch(q) or _PICK.fullmatch(q) or _ABILITY.fullmatch(q))
+
+
+def _plan(topic):
+    return f"Tonight I want to work on {nightly._TOPICS[topic]}. " + _EXPERIMENTS[topic]
+
+
+def features():
+    return _FEATURES
+
+
+def _reason_for_choice(topic):
+    if topic == "evidence":
+        return "A confident answer can still be wrong. " + _EXPERIMENTS[topic]
+    return "I wanted to test a different skill. " + _EXPERIMENTS[topic]
+
+
+def abilities():
+    try:
+        book = nightly.read()
+        if book and book["enabled"] and nightly._permitted():
+            status = "Nightly practice is enabled."
+        elif book and not book["enabled"]:
+            status = "Nightly practice is turned off."
+        else:
+            status = "I can’t confirm active nightly practice right now."
+    except _ERRORS:
+        status = "I can’t verify my current practice settings."
+    return _LEARNING + " " + status
+
+
+def description(text):
+    if not isinstance(text, str):
+        return False
+    return bool(_LIMITS.search(text) or _INVENTED.search(text))
+
+
+def checked(response, body):
+    """Guard self-descriptions, leaving quotations and creative writing alone."""
+    if not description(response):
+        return response
+    if re.match(r"^(?:write|translate|quote|say|rewrite|repeat|draft|pretend|roleplay)\b", body.strip(), re.I):
+        return response
+    if _LIMITS.search(response):
+        return abilities()
+    return _FEATURES
 
 
 def followup(text, answer):
+    if isinstance(answer, str) and (
+        description(answer)
+        or answer.startswith(
+            (
+                "Tonight I want to work on ",
+                "A confident answer can still be wrong.",
+                "I wanted to test a different skill.",
+            )
+        )
+        and (_PLAN.fullmatch(_plain(text)) or _FOLLOW.fullmatch(_plain(text)))
+    ):
+        return True
     return bool(
         _FOLLOW.fullmatch(_plain(text))
         and isinstance(answer, str)
@@ -160,7 +271,7 @@ def _summary(run, *, engine="", short=False):
     return " ".join(parts)
 
 
-def _recent(run, input_id):
+def _recent(run, input_id, *, topic=""):
     """Only a retained report or one of our own verifiable answers can anchor 'why?'."""
     if not input_id or not re.fullmatch("[a-f0-9]{32}", input_id):
         return False
@@ -186,6 +297,8 @@ def _recent(run, input_id):
         if author != "Francis" or status != "ready" or ident != previous - 1:
             return False
         if parent is None:
+            if topic:
+                return body in (_REPAIR + _plan(topic), _REPAIR + _TOOLS + _plan(topic))
             return bool(body and body == _posted(run)) or body == correction(run)
         if (
             len(rows) < 2
@@ -200,6 +313,14 @@ def _recent(run, input_id):
             previous = parent
             rows = rows[2:]
             continue
+        if topic:
+            return bool(
+                (
+                    body == _plan(topic)
+                    and (_PICK.fullmatch(prompt) or _NEXT.fullmatch(prompt) or _PLAN.fullmatch(prompt))
+                )
+                or (body == _reason_for_choice(topic) and (_PLAN.fullmatch(prompt) or _FOLLOW.fullmatch(prompt)))
+            )
         if body in {
             _summary(run),
             "Good morning. " + _summary(run),
@@ -215,15 +336,35 @@ def _recent(run, input_id):
 
 def answer(text, input_id=None):
     q = _plain(text)
+    if _ABILITY.fullmatch(q):
+        return abilities()
+    if _PICK.fullmatch(q):
+        try:
+            topic = nightly.select_next(text, input_id)
+            if topic:
+                return _plan(topic)
+        except _ERRORS:
+            pass
+        return _UNSAVED
     follow = _FOLLOW.fullmatch(q)
-    if not (follow or _ACK.fullmatch(q) or _NEXT.fullmatch(q)):
+    if not (follow or _ACK.fullmatch(q) or _NEXT.fullmatch(q) or _PLAN.fullmatch(q)):
         return None
     try:
+        if _PLAN.fullmatch(q) or (follow and q in ("why", "tell me more", "what did you pick")):
+            data = nightly.progress()
+            if data and data["basis"] == "requested" and _recent(None, input_id, topic=data["topic"]):
+                if "what did" in q or "what have" in q:
+                    return _plan(data["topic"])
+                return _reason_for_choice(data["topic"])
+            if _PLAN.fullmatch(q):
+                return None
         if _NEXT.fullmatch(q):
             data = nightly.progress()
             if not data:
                 return "I can’t verify an active nightly practice plan right now."
             if data["topic"]:
+                if data["basis"] == "requested":
+                    return _plan(data["topic"])
                 return (
                     data["reason"]
                     + " My leading candidate for tonight is "
@@ -258,12 +399,16 @@ def grounding(body, input_id):
         related = _RELATED.search(body)
         if not related and not (_REFERENCE.search(body) or _FOLLOW.fullmatch(_plain(body))):
             return ""
+        data = nightly.progress()
+        plan = ""
+        if data and data["basis"] == "requested" and (related or _recent(None, input_id, topic=data["topic"])):
+            plan = "\nVerified plan only, no result yet. " + _plan(data["topic"])
         run = _latest()
         if not run:
-            return ""
+            return plan
         if not related and not _recent(run, input_id):
-            return ""
-        return (
+            return plan
+        return plan + (
             "\nYour own verified practice record follows. Discuss it in the first person when relevant. "
             "Your morning reports are your own messages. Use the recorded date. Practice tests do not change model weights. "
             + _summary(run)
@@ -335,13 +480,24 @@ def reconcile():
                 or question["author"] != "You"
                 or question["reply_to"] is not None
                 or report is None
-                or report["body"] != _posted(run)
-                or not _ACK.fullmatch(_plain(question["body"]))
-                or not _DENIAL.match(denial["body"])
                 or _latest() != run
             ):
                 return False
-            message = correction(run)
+            q = _plain(question["body"])
+            if (
+                _PICK.fullmatch(q)
+                and not _ABILITY.fullmatch(q)
+                and _LIMITS.match(denial["body"])
+                and report["body"] in (_posted(run), correction(run))
+            ):
+                topic = nightly.select_next(question["body"], question["input_id"], repairing=True)
+                if not topic:
+                    return False
+                message = _REPAIR + (_TOOLS if _INVENTED.search(denial["body"]) else "") + _plan(topic)
+            elif report["body"] == _posted(run) and _ACK.fullmatch(q) and _DENIAL.match(denial["body"]):
+                message = correction(run)
+            else:
+                return False
             if db.execute("SELECT 1 FROM message WHERE author='Francis' AND body=?", (message,)).fetchone():
                 return False
             inbox._append(db, "Francis", message)

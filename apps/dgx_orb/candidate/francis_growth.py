@@ -31,6 +31,7 @@ TITLES = {
     "evidence": "Checking evidence",
 }
 REASONS = {
+    "requested": "Chosen at your request.",
     "feedback": "You corrected a reply.",
     "retry": "A question needed another attempt.",
     "uncertain": "I expressed uncertainty in Reply.",
@@ -86,7 +87,9 @@ class Outlook:
 
     def describe(self, topic):
         if topic == self.topic and topic:
-            yield "Possible practice tonight · " + TITLES[topic]
+            yield ("Chosen for tonight · " if self.basis == "requested" else "Possible practice tonight · ") + TITLES[
+                topic
+            ]
             yield REASONS[self.basis]
             if self.count > 1:
                 yield f"{self.count} related signals today."
@@ -132,7 +135,10 @@ def decode(message):
         and len(history) <= 31
     ):
         raise ValueError
-    if topic != "":
+    if basis == "requested":
+        if topic not in TITLES or count or days:
+            raise ValueError
+    elif topic != "":
         if (
             topic not in TITLES
             or basis not in ("feedback", "retry", "uncertain", "forecast", "mismatch")

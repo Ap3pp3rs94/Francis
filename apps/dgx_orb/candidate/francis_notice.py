@@ -218,6 +218,8 @@ def answer(request, path):
                 if outlook.target and row.get("source") == outlook.target and row.get("intent"):
                     return row["fact"] + " My next candidate is to " + row["intent"][0].lower() + row["intent"][1:]
         if outlook.topic:
+            if outlook.basis == "requested":
+                return "I picked " + growth.TITLES[outlook.topic].lower() + " for tonight’s practice at your request."
             return (
                 growth.REASONS[outlook.basis]
                 + " I’m considering a test on "

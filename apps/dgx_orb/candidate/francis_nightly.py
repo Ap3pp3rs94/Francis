@@ -33,6 +33,7 @@ _MISMATCH = {
     "constraints": "I tried to parse a retained JSON-only answer and found invalid JSON.",
 }
 _REASONS = {
+    "requested": "You asked me to pick a different lesson.",
     "mismatch": "A retained answer failed a direct check against the request.",
     "feedback": "I noticed a correction in Reply.",
     "retry": "A question needed another attempt in Reply.",
@@ -58,7 +59,7 @@ def _day(value):
 def _validate(book):
     if (
         type(book) is not dict
-        or set(book) != {"enabled", "first", "events", "history", "methods"}
+        or set(book) - {"choice"} != {"enabled", "first", "events", "history", "methods"}
         or type(book["enabled"]) is not bool
         or not _day(book["first"])
         or type(book["events"]) is not list
@@ -69,6 +70,16 @@ def _validate(book):
         or set(book["methods"]) != set(practice.ENGINES)
     ):
         raise ValueError
+    if "choice" in book:
+        when, token, topic = book["choice"]
+        if (
+            type(book["choice"]) is not list
+            or not book["enabled"]
+            or not _day(when)
+            or not re.fullmatch("[a-f0-9]{64}", token)
+            or topic not in _TOPICS
+        ):
+            raise ValueError
     seen = set()
     for row in book["events"]:
         stamp, token, topic, reason = row
@@ -93,6 +104,7 @@ def _validate(book):
             or (run["reason"] == "mismatch" and run["topic"] not in _MISMATCH)
             or type(run["count"]) is not int
             or not 0 <= run["count"] <= 400
+            or (run["reason"] == "requested" and run["count"] != 0)
             or set(run["prior"]) != set(practice.ENGINES)
             or any(v not in ("", *practice.TACTICS) for v in run["prior"].values())
         ):
@@ -127,6 +139,7 @@ def configure(enabled, today=None):
         if not book["first"] or enabled != book["enabled"]:
             book["first"] = ((today or date.today()) + timedelta(days=1)).isoformat()
             book.update(enabled=enabled, events=[])
+            book.pop("choice", None)
             _save(book)
     finally:
         os.close(fd)
@@ -237,7 +250,17 @@ def _prior_days(book, day):
     return Counter(r["topic"] for r in book["history"] if first <= r["day"] <= day and r["count"] > 0)
 
 
-def _choose(book, day, *, observed_only=False):
+def _requested(book, day):
+    """A pending request becomes eligible only when its exact Reply pair is retained."""
+    if "choice" not in book or book["choice"][0] != day:
+        return ""
+    when, token, topic = book["choice"]
+    if routes._verified([_Event(when, token, topic, "requested")], limit=5000):
+        return topic
+    return ""
+
+
+def _choose(book, day, *, observed_only=False, exclude=()):
     candidates = [_Event(*r) for r in book["events"] if r[0] == day]
     evidence = []
     limited = False
@@ -250,6 +273,16 @@ def _choose(book, day, *, observed_only=False):
         evidence.extend([("evidence", "forecast")] * _misses(day))
     except _ERRORS:
         limited = True
+    if not exclude:
+        try:
+            requested = _requested(book, day)
+        except _ERRORS:
+            if not observed_only:
+                raise  # Retry a busy store before locking in a different topic.
+            return "", "", 0, True
+        if requested:
+            return requested, "requested", 0, limited
+    evidence = [(t, r) for t, r in evidence if t not in exclude]
     if evidence:
         weights = Counter()
         for topic, reason in evidence:
@@ -277,6 +310,45 @@ def _choose(book, day, *, observed_only=False):
     return min(_TOPICS, key=lambda k: recent.get(k, "")), "rotation", 0, limited
 
 
+def select_next(body, input_id, *, repairing=False):
+    """Reserve one topic, without manufacturing a failure or changing today's results."""
+    if not routes._eligible(body, input_id):
+        return ""
+    fd = state.lock(_LOCK, create=False)
+    try:
+        book = read()
+        if not book or not book["enabled"] or not _permitted():
+            return ""
+        when = date.today().isoformat()
+        token = routes._hash(input_id)
+        if repairing:
+            # The caller also holds the Reply transaction and checked the latest denial.
+            if not routes._verified([_Event(when, token, "", "requested")], limit=1):
+                return ""
+        else:
+            routes._verified((), body, input_id)
+        if book.get("choice", [])[:2] == [when, token]:
+            return book["choice"][2]
+        pending = _requested(book, when)
+        recent = {r["topic"]: r["day"] for r in book["history"]}
+        last = book["history"][-1]["topic"] if recent else ""
+        if not last and (trial := practice.read()) and trial["day"] <= when:
+            last = "correction"
+            recent[last] = trial["day"]
+        excluded = {pending, last}
+        topic, *_ = _choose(book, when, observed_only=True, exclude=excluded)
+        if not topic:
+            # Resolve ties in favor of distinguishing confirmed facts from assumptions.
+            topic = min((t for t in _TOPICS if t not in excluded), key=lambda t: (recent.get(t, ""), t != "evidence"))
+        book["choice"] = [when, token, topic]
+        if date.today().isoformat() != when or not _permitted():
+            return ""
+        _save(book)
+        return topic
+    finally:
+        os.close(fd)
+
+
 def current():
     book = read()
     if book and book["enabled"] and book["history"] and book["history"][-1]["day"] >= book["first"]:
@@ -296,6 +368,10 @@ def begin(today):
             return current()
         yesterday = (today - timedelta(days=1)).isoformat()
         topic, reason, count, limited = _choose(book, yesterday)
+        # A request made after midnight belongs to the following night, even
+        # when today's first idle timer tick hasn't run yet.
+        if "choice" in book and book["choice"][0] < stamp:
+            del book["choice"]
         run = dict(
             day=stamp,
             topic=topic,
@@ -371,7 +447,7 @@ def progress(today=None):
             basis=basis,
             reason=_reason(topic, basis),
             count=count,
-            days=1 + _prior_days(book, day)[topic] if topic else 0,
+            days=1 + _prior_days(book, day)[topic] if topic and basis != "requested" else 0,
             limited=limited,
             history=history,
         )

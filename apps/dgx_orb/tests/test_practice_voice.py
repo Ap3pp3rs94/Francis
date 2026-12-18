@@ -163,6 +163,146 @@ class PracticeVoice(unittest.TestCase):
         self.assertIsNone(voice.answer("I learned a new song last night"))
         self.assertIsNone(voice.answer("Did you practice last night? Open the browser."))
 
+    def test_choose_a_new_topic_from_reply_once_and_consume_at_rollover(self):
+        old = n.read()
+        answer = self.send("Great! Could you try picking something new to study?")
+        self.assertIn("tonight", answer.lower())
+        booked = n.progress()
+        self.assertEqual((booked["basis"], booked["count"], booked["days"]), ("requested", 0, 0))
+        self.assertEqual(booked["topic"], "evidence")
+        self.assertIn(booked["label"], answer)
+        self.assertEqual(n.read()["history"], old["history"])
+        self.assertEqual(n.read()["methods"], old["methods"])
+        self.assertEqual(voice.practice.read(), self.record)
+        self.send("/model bolt")
+        self.assertIn("confident", self.send("Why that one?"))
+        self.assertEqual(self.send("What will you learn tonight?"), answer)
+        self.assertFalse(chat.context(self.inbox.rows()))
+        tomorrow = date.today() + timedelta(days=1)
+        task = n.begin(tomorrow)
+        self.assertEqual((task["topic"], task["reason"], task["count"]), ("evidence", "requested", 0))
+        self.assertEqual(task, n.begin(tomorrow))
+        self.assertNotIn("choice", n.read())
+        self.assertFalse(any(task["scores"].values()))
+        self.assertIn("haven’t completed", n.report(task))
+        self.assertNotEqual(n.begin(tomorrow + timedelta(days=1))["reason"], "requested")
+
+    def test_choice_survives_a_late_start_for_the_previous_night(self):
+        today = date.today()
+        book = n.read()
+        book["first"] = today.isoformat()
+        n._save(book)
+        self.send("Pick a different skill to practice tonight")
+        topic = n.progress()["topic"]
+        self.assertNotEqual(n.begin(today)["reason"], "requested")
+        self.assertEqual(n.progress()["topic"], topic)
+        self.assertEqual(n.begin(today + timedelta(days=1))["topic"], topic)
+        self.assertNotIn("choice", n.read())
+
+    def test_choice_requires_a_real_reply_and_a_retained_exchange(self):
+        command = "Choose another lesson"
+        self.assertIn("couldn’t", voice.answer(command, "a" * 32))
+        self.assertNotIn("choice", n.read())
+        item = self.inbox.post_human(command)
+        result = voice.answer(command, item["input_id"])
+        self.assertEqual(result, voice.answer(command, item["input_id"]))
+        self.assertFalse(n.progress()["topic"])
+        self.inbox.settle(item["id"], reply=result)
+        self.assertEqual(n.progress()["basis"], "requested")
+        self.inbox.forget_exchange(self.inbox.history())
+        self.assertFalse(n.progress()["topic"])
+        self.assertNotEqual(n.begin(date.today() + timedelta(days=1))["reason"], "requested")
+
+    def test_another_choice_replaces_the_plan_without_repeating_the_trial(self):
+        self.send("Pick your next lesson")
+        first = n.progress()["topic"]
+        self.send("Learn something different tonight")
+        self.assertNotIn(n.progress()["topic"], ("correction", first, ""))
+        n.configure(False)
+        self.assertNotIn("choice", n.read())
+        self.assertIn("turned off", self.send("Can you learn new things?"))
+        self.assertIn("couldn’t", self.send("Pick another topic to study"))
+        n.configure(True)
+        self.assertNotIn("choice", n.read())
+
+    def test_prefer_a_different_observed_gap_when_available(self):
+        with patch.object(n, "_retained", return_value=[("correction", "feedback"), ("numbers", "retry")]):
+            book = n.read()
+            book["events"] = [[date.today().isoformat(), "a" * 64, "numbers", "retry"]]
+            n._save(book)
+            self.assertIn("calculations", self.send("Choose another topic to learn"))
+            self.assertEqual(n.progress()["topic"], "numbers")
+
+    def test_questions_about_ability_are_read_only_and_never_schedule_embedded_instructions(self):
+        old = n.read()
+        for q in (
+            "Can you learn?",
+            "Can you learn something new?",
+            "How do you learn from me?",
+            "Can you expand your capabilities?",
+        ):
+            self.assertIn("practice", self.send(q))
+        self.assertIn("app controls", self.send("What are your capabilities?"))
+        for q in (
+            "Do not choose another lesson",
+            "Quote 'pick a lesson'",
+            "Can you help me pick a topic to learn?",
+            "Pick something new to study and launch an app",
+            "Pick a color",
+        ):
+            self.assertIsNone(voice.answer(q))
+        self.assertEqual(n.read(), old)
+
+    def test_repair_latest_request_after_a_correction_and_retain_followups(self):
+        self.send(GREETING, DENIAL)
+        self.assertTrue(voice.reconcile())
+        self.send(
+            "Nice. Can you try choosing something else to practice?",
+            "I cannot learn new skills. I can generate images.",
+        )
+        self.quiet.return_value = True
+        self.assertFalse(voice.reconcile())
+        self.assertNotIn("choice", n.read())
+        self.quiet.return_value = False
+        self.assertTrue(voice.reconcile())
+        self.assertFalse(voice.reconcile())
+        response = self.inbox.rows()[-1]["body"]
+        self.assertIn("overstated", response)
+        self.assertIn(n.progress()["label"], response)
+        self.assertIn("confident", self.send("Why?"))
+        self.assertIn("tonight", self.send("What did you pick?").lower())
+
+    def test_self_claims_do_not_poison_later_history_or_reach_reply(self):
+        q = "Do your past experiences matter?"
+        denial = "I’m limited to this session. I can create images."
+        self.send(q, denial)
+        self.assertFalse(chat.context(self.inbox.rows()))
+        self.assertFalse(chat.continuity._select([(q, denial)], "Why?"))
+        self.assertIn("practice", chat._plain(denial, [], q))
+        fabricated = "I can generate 3D models."
+        self.assertIn("app controls", chat._plain(fabricated, ["orb_list_apps"], q))
+        self.assertEqual(chat._plain(fabricated, [], "Translate this line"), fabricated)
+        self.assertEqual(chat._plain("I can help you learn French.", [], q), "I can help you learn French.")
+
+    def test_deleted_command_or_different_latest_turn_cannot_trigger_change(self):
+        self.send("Try picking another lesson", "I cannot learn anything.")
+        self.send("Goodbye", "Bye")
+        self.assertFalse(voice.reconcile())
+        self.assertNotIn("choice", n.read())
+
+    def test_choice_is_grounded_for_open_questions_only(self):
+        self.send("Choose something else to learn")
+        item = self.inbox.post_human("How will that help me?")
+        self.assertIn("no result yet", voice.grounding(item["text"], item["input_id"]))
+        both = voice.grounding("How does what you already learned fit your plan for tonight?", item["input_id"])
+        self.assertIn("no result yet", both)
+        self.assertIn("11/12", both)
+        self.assertIn("11/12", voice.grounding("Explain what you’ve been practicing lately", item["input_id"]))
+        self.assertEqual(voice.grounding("Can you help me learn Danish?", item["input_id"]), "")
+        self.assertEqual(voice.grounding("Let's talk about music", item["input_id"]), "")
+        self.settings.configure(muted=True)
+        self.assertEqual(voice.grounding(item["text"], item["input_id"]), "")
+
 
 if __name__ == "__main__":
     unittest.main()

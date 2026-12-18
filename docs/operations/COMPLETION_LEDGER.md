@@ -130,6 +130,30 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 14:11Z - One requested practice topic across Reply and the Orb
+
+Roadmap area:
+P1_INTERFACE and P8_MEMORY on the DGX Orb
+
+[Reply](../../apps/dgx_orb/self-direction.md#nightly-practice) can choose
+a different skill for the next night and show the choice on the map.
+The worker verifies the retained request before using it once. Earlier
+scores and observed difficulties stay separate. The chat distinguishes tools
+offered on a turn from broader abilities and checks capability claims.
+
+The public and customized modules each passed 614 checks across 69 suites
+and four scenario dry runs. A disposable conversation verified the choice,
+a model switch, the map projection and the next local day's worker admission.
+A local Qwen turn received the proposed exercise and the earlier result as
+distinct records. The live renderer loaded without restarting the Orb.
+
+Remaining truthful gap:
+
+A choice is limited to five existing exercises. An overnight run still needs
+the enabled timer, an idle Orb, Auto mode and an available model. A planned
+exercise establishes no improvement. Unrecognized phrasing can still reach
+the generative model, whose answers may be wrong.
+
 ### 2026-12-18 13:57Z - Practice in Reply and live lesson connections
 
 Roadmap area:

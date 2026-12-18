@@ -34,7 +34,7 @@ def lines(outlook, name):
             panel.Line("body", "Each comparison shows details correct before and after a change on fresh exercises.")
         )
     for detail in outlook.describe(name):
-        heading = detail.startswith(("Possible practice", "20"))
+        heading = detail.startswith(("Possible practice", "Chosen for tonight", "20"))
         result.append(panel.Line("section" if heading else "body", detail, "", "CYAN" if heading else "SILVER"))
     return tuple(result)
 
@@ -92,10 +92,12 @@ def idle(c, ui, box, current):
     view = current.outlook
     latest = view.history[0] if view.history else None
     if view.topic:
-        label = "Possible practice tonight"
+        label = "Chosen for tonight" if view.basis == "requested" else "Possible practice tonight"
         title = growth.TITLES[view.topic]
         note = growth.REASONS[view.basis]
         detail = f"{view.count} signal" + ("s" if view.count != 1 else "") + " today"
+        if view.basis == "requested":
+            detail = "Waiting for overnight practice"
         if view.days > 1:
             detail += f" · Seen on {view.days} of 7 days"
     elif current.next_aim:

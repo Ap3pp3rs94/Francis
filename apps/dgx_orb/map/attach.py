@@ -43,6 +43,12 @@ GROWTH_RELOAD = """if hasattr(life_map, "capview") and not hasattr(life_map, "le
     _refresh_module(life_map.capview)
     _refresh_module(life_map)
 """
+CHOICE_RELOAD = """if hasattr(life_map, "growth") and "requested" not in life_map.growth.REASONS:
+    from importlib import reload as _refresh_module
+    _refresh_module(life_map.growth)
+    _refresh_module(life_map.lessons)
+    _refresh_module(life_map)
+"""
 
 # Each anchor must be an entire, direct statement in its original scope.
 HOOKS = (
@@ -52,6 +58,7 @@ HOOKS = (
         "",
         "import francis_work_map as map_activity\nimport francis_life_view as life_map\n"
         + GROWTH_RELOAD
+        + CHOICE_RELOAD
         + "_feed = life_map.Feed()\nactivity_rect = map_activity.activity_rect\n"
         "def activity_target(w,h,detail,x,y):\n    return map_activity.target(inspector_rect(w,h),detail,x,y)\n"
         "def enable_live_overlay():\n    _feed.enable()\n"
