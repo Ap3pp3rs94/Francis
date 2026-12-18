@@ -24,6 +24,11 @@ New here? Start with [docs/START_HERE.md](docs/START_HERE.md), then read the
 ledger-backed current state in
 [docs/operations/COMPLETION_LEDGER.md](docs/operations/COMPLETION_LEDGER.md).
 
+The [DGX Spark desktop companion](apps/dgx_orb/README.md) supports local model
+switching, continuous Reply history, goal selection, private venture drafts and
+paper portfolios. Its offline checks and [release handoff builder](apps/dgx_orb/release-handoff-builder.html)
+can run independently of the desktop services.
+
 ## Why Francis Exists
 
 Most AI products still behave like bounded conversation systems. They answer

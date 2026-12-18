@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Release handoff builder</title>
+<style>
+:root{color-scheme:light;--ink:#1b3432;--muted:#516663;--green:#146055;--line:#d6dfdb;--paper:#fff;--wash:#f2f5f2;--gold:#8a4a15;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--wash);color:var(--ink);font:15px/1.48 system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 13px;min-height:42px;background:var(--paper);border:1px solid #b9cbc5;font-size:14px;font-weight:620;border-radius:8px;cursor:pointer}
+button:hover:enabled{background:#e2eee9;border-color:#64978e}
+button:disabled{cursor:default;opacity:.55}
+button.primary{background:var(--green);border-color:var(--green);color:white}
+button.primary:hover:enabled{background:#10453f}
+button.quiet{border-color:transparent;background:none;color:var(--muted)}
+button.remove{font-size:13px;padding:4px 8px;min-height:36px}
+button.remove:hover{background:#fbeae4;color:#85341e;border-color:#d3a693}
+:focus-visible{outline:3px solid #297796;outline-offset:3px}
+svg{flex:none;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+p,h1,h2,h3,h4,ul,ol{margin:0}
+.wrap{width:min(1360px,94%);margin:auto}
+.mast,.brand,.actions,.section-title,.tools,.check-top,.meta,.privacy{display:flex;align-items:center;gap:10px}
+.mast,.section-title,.tools,.check-top{justify-content:space-between}
+.mast{padding:26px 0;flex-wrap:wrap;gap:18px}
+.brand{gap:15px}
+.logo{display:grid;place-items:center;background:#14483f;color:#f3f9ed;border-radius:13px;width:52px;height:52px;flex-shrink:0}
+h1{font-size:clamp(25px,2.6vw,34px);letter-spacing:-.045em;line-height:1.2}
+.brand p,.hint,.privacy,#notice,.small{font-size:13px;color:var(--muted)}
+.brand p{margin-top:3px;font-size:14px}
+.privacy{gap:6px;color:var(--green);font-weight:600;margin-right:8px}
+.actions,.tools,.section-title,.meta{flex-wrap:wrap}
+.workspace{display:grid;grid-template-columns:minmax(0, .91fr) minmax(0, 1.09fr);gap:24px;align-items:start;padding-bottom:40px}
+.editor,.preview{border-radius:15px;border:1px solid #d2ded7;min-width:0}
+.editor{background:#fff}
+section.block{padding:24px 26px;border-bottom:1px solid var(--line)}
+section.block:last-child{border:none}
+h2{font-size:19px;letter-spacing:-.025em;line-height:1.3}
+.step{color:var(--green);font:600 13px var(--mono);margin-right:12px;letter-spacing:0}
+.hint{margin-top:7px}
+.pair{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}
+.control{display:block;min-width:0;margin-top:16px;font-size:14px;font-weight:600}
+input,textarea,select{display:block;margin-top:6px;width:100%;min-width:0;background:#fcfdfc;border:1px solid #b4c3bd;border-radius:7px;padding:10px 11px;line-height:1.45;font-weight:400;font-size:16px}
+input,select{height:46px}
+textarea{resize:vertical;min-height:74px}
+input::placeholder,textarea::placeholder{color:#657774;opacity:1}
+.check{border:1px solid var(--line);border-radius:10px;padding:9px 16px 16px;margin-top:16px;background:#f6f8f6}
+.check input,.check select,.check textarea{background:#fff}
+.check .control{margin-top:10px}
+.check-top h3{font-size:13px;letter-spacing:.02em;color:var(--muted)}
+#add{margin-top:14px;width:100%;border-style:dashed;border-color:#779890;color:var(--green)}
+.preview{background:#e3eae6;padding:18px;position:sticky;top:14px;display:flex;flex-direction:column;max-height:calc(100dvh - 28px)}
+.tools{gap:12px;margin-bottom:14px}
+.tools h2{font-size:16px;margin-left:3px}
+.tools .actions{gap:7px}
+.tools button{padding:8px 11px;min-height:40px;font-size:13px}
+#notice{color:#1d584e;margin:0 0 10px 4px}
+#notice:empty{display:none}
+#manual{margin:0 0 12px}
+#manual label{margin-top:0}
+#manual textarea{font:13px/1.4 var(--mono)}
+.paper{min-height:0;overflow:auto;scrollbar-gutter:stable;overflow-wrap:anywhere;background:var(--paper);border-radius:5px;border:1px solid #d0dcd7;padding:clamp(20px,2.8vw,44px);box-shadow:0 3px 10px #223a3210}
+.eyebrow{font:600 12px/1.5 var(--mono);color:var(--green);text-transform:uppercase;letter-spacing:.12em;border-top:3px solid var(--green);padding-top:13px}
+.example{background:#fff1d9;color:#744214;font-weight:650;border-radius:5px;padding:9px 12px;margin-top:15px}
+#title{font:500 clamp(29px,3vw,42px)/1.12 Georgia,"Times New Roman",serif;letter-spacing:-.035em;margin:12px 0}
+.meta{font-size:13px;color:var(--muted);gap:6px 14px}
+#version{font-family:var(--mono);color:var(--green)}
+.section{margin-top:23px}
+.section h3{font-size:16px;letter-spacing:-.01em;border-bottom:1px solid var(--line);padding-bottom:7px;margin-bottom:10px}
+.report-text{white-space:pre-wrap}
+.missing{color:var(--muted);font-style:italic}
+#results{list-style:none;padding:0}
+#results li+li{border-top:1px dotted #c5d3cd;margin-top:12px;padding-top:12px}
+.result-line{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;justify-content:space-between}
+.result-line h4{font-size:15px;line-height:1.4}
+.result-line span{display:inline-block;border-radius:4px;padding:3px 7px;font-size:12px;font-weight:650;background:#f9efe2;color:var(--gold)}
+.result-line .passed{background:#e6f3ea;color:#1c5b3a}
+.result-line .failed{background:#fcebe5;color:#8a3218}
+#results p{font-size:14px;margin-top:5px}
+#follow strong{font-size:13px;color:var(--muted)}
+#follow p+p{margin-top:9px}
+.gaps{border-left:3px solid #ad6928;background:#fcf6ed;padding:14px 17px;color:#683e1a;margin-top:24px;font-size:14px}
+.gaps h3{font-size:15px}
+.gaps ul{padding-left:20px;margin-top:6px}
+.gaps li+li{margin-top:4px}
+.gaps.none{background:#f3f5f3;color:var(--muted);border-color:#96a9a0}
+.footnote{border-top:1px solid var(--line);padding-top:12px;margin-top:24px;color:var(--muted);font-size:12px}
+.bottom{padding:15px 2px 0}
+@media(max-width:1020px){
+ .workspace{grid-template-columns:1fr;gap:18px}.wrap{max-width:780px}.mast{padding:19px 0}
+ .preview{position:static;max-height:none}.paper{overflow:visible;scrollbar-gutter:auto}
+}
+@media(max-width:540px){
+ .wrap{width:calc(100% - 24px)}.logo{width:42px;height:42px}.brand{align-items:flex-start;gap:10px}
+ .brand p{font-size:13px}.mast .actions{gap:6px}.privacy{margin-right:auto;font-size:12px}
+ .pair{grid-template-columns:1fr;gap:0}section.block{padding:19px 16px}.preview{padding:10px}.check{padding:6px 12px 13px}
+ .tools .actions{width:100%;gap:5px}.tools h2{margin-top:6px}.tools button{flex:1;padding:7px 6px}.tools svg{display:none}
+ .paper{padding:17px}.meta{display:block}.meta span{display:block;margin-top:4px}
+}
+@page{margin:17mm}
+@media print{
+ body,.wrap,.workspace,.preview,.paper{display:block;background:white;margin:0;padding:0;border:0;box-shadow:none;width:auto;max-width:none;height:auto;max-height:none;overflow:visible;position:static}
+ .mast,.edit-pane,.tools,#manual,#notice{display:none!important}
+ body{font-size:11pt}.paper{scrollbar-gutter:auto}.paper h3,.result-line{break-after:avoid}
+ #results li,.gaps li,.footnote,.meta{break-inside:avoid}.gaps,.example{border:1px solid #9c764a}
+ .section{margin-top:16px}#title{font-size:26pt}
+}
+</style>
+</head>
+<body>
+<header class="wrap mast">
+ <div class="brand">
+  <div class="logo" aria-hidden="true"><svg width="32" height="32" viewBox="0 0 32 32"><path d="M8 5h11l6 6v16H8zM19 5v7h6M4 10v18"/><path stroke="#b5e6b4" d="m12 19 3 3 6-6"/></svg></div>
+  <div><h1>Release handoff</h1><p>Turn release notes and test evidence into a client report.</p></div>
+ </div>
+ <div class="actions">
+  <span class="privacy"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Local only</span>
+  <button type="button" id="example">Load example</button>
+  <button type="button" id="clear" class="quiet">Clear</button>
+ </div>
+</header>
+<main class="wrap workspace">
+ <div class="edit-pane">
+ <form class="editor" id="editor" autocomplete="off" spellcheck="false" aria-label="Release details">
+  <section class="block" aria-labelledby="release-label">
+   <h2 id="release-label"><span class="step">01</span>Release details</h2>
+   <div class="pair">
+    <label class="control">Project<input id="project" placeholder="Project or product" maxlength="120"></label>
+    <label class="control">Revision<input id="revision" placeholder="Version or commit" maxlength="90"></label>
+   </div>
+   <label class="control">Release summary<textarea id="summary" rows="3" placeholder="What changed for the client? What is in scope?"></textarea></label>
+  </section>
+  <section class="block" aria-labelledby="verification-label">
+   <h2 id="verification-label"><span class="step">02</span>Verification</h2>
+   <p class="hint">Record the actual result for each check. Include a test run, log reference or observed output. Omit secrets and private data.</p>
+   <div id="checks"></div>
+   <button id="add" type="button"><span aria-hidden="true">＋</span> Add check</button>
+  </section>
+  <section class="block" aria-labelledby="follow-label">
+   <h2 id="follow-label"><span class="step">03</span>Issues and follow-up</h2>
+   <label class="control">Known issues<textarea id="issues" rows="2" placeholder="Describe remaining issues, or state what was reviewed if none were found."></textarea></label>
+   <label class="control">Next step<textarea id="next" rows="2" placeholder="What should happen next, and when?"></textarea></label>
+   <label class="control">Follow-up owner<input id="owner" placeholder="Person or team responsible" maxlength="140"></label>
+  </section>
+ </form>
+ <p class="small bottom">Entries stay in this tab. Save the Markdown file before closing or refreshing. Review the report before sharing.</p>
+ </div>
+ <div class="preview">
+  <div class="tools">
+   <h2>Live preview</h2>
+   <div class="actions">
+    <button id="copy" type="button">Copy Markdown</button>
+    <button id="save" class="primary" type="button"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Save .md</button>
+    <button id="print" type="button" title="Choose Save as PDF in the print dialog">Print / PDF</button>
+   </div>
+  </div>
+  <p id="notice" role="status"></p>
+  <div id="manual" hidden>
+   <label class="control">Select the Markdown and copy it with your keyboard<textarea id="manual-text" rows="5" readonly spellcheck="false"></textarea></label>
+   <button id="dismiss" type="button">Close copy panel</button>
+  </div>
+  <article class="paper" tabindex="0" aria-label="Client handoff report">
+   <div class="eyebrow">Release handoff</div>
+   <p class="example" id="example-note" hidden>Synthetic example. These entries describe a fictional release.</p>
+   <h2 id="title"></h2>
+   <div class="meta"><span id="version"></span><span id="counts"></span></div>
+   <section class="section"><h3>Release summary</h3><p class="report-text" id="summary-out"></p></section>
+   <section class="section"><h3>Verification</h3><ol id="results"></ol></section>
+   <section class="section" id="follow"><h3>Known issues and follow-up</h3>
+    <p class="report-text" id="issues-out"></p>
+    <p><strong>Next step</strong><br><span class="report-text" id="next-out"></span></p>
+    <p><strong>Owner</strong><br><span id="owner-out"></span></p>
+   </section>
+   <section class="gaps" id="gap-panel"><h3 id="gap-title"></h3><ul id="gaps"></ul></section>
+   <footer id="foot" class="footnote">Results reflect the entries supplied by the author. This report does not independently verify evidence or authorize deployment.</footer>
+  </article>
+ </div>
+</main>
+<template id="row">
+ <div class="check" role="group">
+  <div class="check-top"><h3></h3><button class="quiet remove" type="button">Remove</button></div>
+  <div class="pair">
+   <label class="control">Check name<input class="label" placeholder="Scenario or command" maxlength="180"></label>
+   <label class="control">Result<select class="result"><option value="">Choose result</option><option>Passed</option><option>Failed</option><option>Blocked</option><option>Not run</option></select></label>
+  </div>
+  <label class="control">Evidence or reason<textarea class="evidence" rows="2" placeholder="What happened? If blocked or not run, explain why."></textarea></label>
+ </div>
+</template>
+<noscript>This offline builder requires JavaScript to update the report.</noscript>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const fields = ['project','revision','summary','issues','next','owner'];
+const rows = () => Array.from(el('checks').children);
+let example = false;
+function readRow(row){
+  return {
+    name:row.querySelector('.label').value.trim(),
+    result:row.querySelector('.result').value,
+    evidence:row.querySelector('.evidence').value.trim()
+  };
+}
+function present(record){return Object.values(record).some(Boolean)}
+function renumber(){
+  rows().forEach((row,i)=>{
+    const label='Check '+(i+1);
+    row.setAttribute('aria-label',label);
+    row.querySelector('h3').textContent=label;
+    row.querySelector('.remove').setAttribute('aria-label','Remove '+label.toLowerCase());
+  });
+}
+function addRow(item={}){
+  const row=el('row').content.firstElementChild.cloneNode(true);
+  row.querySelector('.label').value=item.name||'';
+  row.querySelector('.result').value=item.result||'';
+  row.querySelector('.evidence').value=item.evidence||'';
+  row.querySelector('.remove').addEventListener('click',()=>{
+    if(present(readRow(row))&&!confirm('Remove this check and its evidence?'))return;
+    const adjacent=row.nextElementSibling||row.previousElementSibling;
+    row.remove();
+    renumber();
+    render();
+    (adjacent?adjacent.querySelector('.label'):el('add')).focus();
+  });
+  el('checks').append(row);
+  renumber();
+  return row;
+}
+function collect(){
+  const data=Object.fromEntries(fields.map(id=>[id,el(id).value.trim()]));
+  const checks=rows().map(readRow).filter(present);
+  const filled=present(data)||checks.length>0;
+  const gaps=[];
+  for(const [id,missing] of Object.entries({
+    project:'Identify the project.',revision:'Record the revision.',summary:'Describe the release scope.'
+  }))if(!data[id])gaps.push(missing);
+  if(!checks.length)gaps.push('No verification checks recorded.');
+  checks.forEach((check,i)=>{
+    const label=check.name||'Unnamed check '+(i+1);
+    const missing=[];
+    if(!check.name)missing.push('name missing');
+    if(!check.result)missing.push('result missing');
+    else if(check.result!=='Passed')missing.push(check.result.toLowerCase());
+    if(!check.evidence)missing.push(['Not run','Blocked'].includes(check.result)?'reason missing':'evidence missing');
+    if(missing.length)gaps.push(label+' — '+missing.join(', ')+'.');
+  });
+  if(!data.issues)gaps.push('Document the known-issue review.');
+  if(!data.next)gaps.push('Describe the next step.');
+  if(!data.owner)gaps.push('Assign a follow-up owner.');
+  return {...data,checks,gaps,filled,example};
+}
+function write(id,value,fallback){
+  el(id).textContent=value||fallback;
+  el(id).classList.toggle('missing',!value);
+}
+function append(parent,tag,text,css){
+  const child=document.createElement(tag);
+  if(css)child.className=css;
+  child.textContent=text;
+  parent.append(child);
+  return child;
+}
+function count(n,singular,plural){return n+' '+(n===1?singular:plural)}
+function nameFor(check,i){return check.name||'Unnamed check '+(i+1)}
+function resultFor(c){
+  if(!c.result)return 'Result missing';
+  return c.result==='Passed'&&!c.evidence?'Passed · evidence missing':c.result;
+}
+function render(){
+  const d=collect();
+  el('example-note').hidden=!d.example;
+  el('notice').textContent='';
+  el('manual').hidden=true;
+  el('manual-text').value='';
+  for(const id of ['copy','save','print'])el(id).disabled=!d.filled;
+  el('clear').disabled=!d.filled&&!d.example;
+  write('title',d.project,'Untitled release');
+  write('version',d.revision?'Revision '+d.revision:'','Revision missing');
+  el('counts').textContent=count(d.checks.length,'check','checks')+' · '+count(d.gaps.length,'gap','gaps');
+  write('summary-out',d.summary,'No release summary provided.');
+  write('issues-out',d.issues,'Known issues have not been documented.');
+  write('next-out',d.next,'No next step recorded.');
+  write('owner-out',d.owner,'Unassigned');
+  const list=el('results');
+  list.replaceChildren();
+  if(!d.checks.length)append(list,'li','No checks recorded.','missing');
+  d.checks.forEach((check,i)=>{
+    const item=append(list,'li','');
+    const top=append(item,'div','','result-line');
+    append(top,'h4',nameFor(check,i));
+    append(top,'span',resultFor(check),check.result==='Passed'&&check.evidence?'passed':check.result==='Failed'?'failed':'');
+    append(item,'p',check.evidence||'No evidence or reason provided.',check.evidence?'report-text':'missing');
+  });
+  el('gap-title').textContent=d.gaps.length?'Open gaps':'No missing fields or unresolved check results flagged';
+  el('gap-panel').classList.toggle('none',!d.gaps.length);
+  el('gaps').replaceChildren();
+  for(const gap of d.gaps)append(el('gaps'),'li',gap);
+}
+function escapeMD(text){
+  return text.split('\n').map(line=>line.trim()
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/[\\\x60*_\[\]#|~]/g,'\\$&')
+    .replace(/^([+\-])(?=\s|$)/,'\\$1').replace(/^(\d+)([.)])(?=\s)/,'$1\\$2')
+    .replace(/^([-=:]{2,})$/,'\\$1')).join('  \n');
+}
+function markdown(d){
+  const md=escapeMD;
+  const lines=['# Release handoff — '+md(d.project||'Untitled release'),''];
+  if(d.example)lines.push('**'+el('example-note').textContent+'**','');
+  lines.push('**Revision**  '+md(d.revision||'Missing'),'','## Release summary','',
+    md(d.summary||'No release summary provided.'),'','## Verification','');
+  if(!d.checks.length)lines.push('No checks recorded.','');
+  d.checks.forEach((check,i)=>{
+    lines.push('### '+md(nameFor(check,i)),'','**Result**  '+resultFor(check),'',
+      '**Evidence or reason**  '+md(check.evidence||'Missing'),'');
+  });
+  lines.push('## Known issues and follow-up','',md(d.issues||'Known issues have not been documented.'),'',
+    '**Next step**  '+md(d.next||'No next step recorded.'),'','**Owner**  '+md(d.owner||'Unassigned'),'','## Open gaps','');
+  if(d.gaps.length)for(const gap of d.gaps)lines.push('- '+md(gap));
+  else lines.push('No missing fields or unresolved check results flagged.');
+  lines.push('','---','',el('foot').textContent,'');
+  return lines.join('\n');
+}
+function load(data={},demo=false){
+  if(collect().filled&&!confirm(demo?'Replace the current report with a synthetic example?':'Clear the current report? Save a copy first if you need it.'))return;
+  example=demo;
+  for(const id of fields)el(id).value=data[id]||'';
+  el('checks').replaceChildren();
+  for(const check of data.checks||[{}])addRow(check);
+  render();
+  document.querySelector('.paper').scrollTop=0;
+  el('project').focus();
+  el('notice').textContent=demo?'Example labels stay on exports until you clear the form.':'Form cleared.';
+}
+el('editor').addEventListener('submit',e=>e.preventDefault());
+el('editor').addEventListener('input',render);
+el('editor').addEventListener('change',render);
+el('add').addEventListener('click',()=>{const row=addRow();render();row.querySelector('.label').focus()});
+el('clear').addEventListener('click',()=>load());
+el('example').addEventListener('click',()=>load({
+  project:'Cedar Workshop',revision:'1.4.0-demo',
+  summary:'The booking page now shows workshop capacity before visitors reserve a seat.',
+  checks:[
+    {name:'Last available seat',result:'Passed',evidence:'Synthetic run D-01. After one reservation the display changed from 1 available to Full.'},
+    {name:'Booking on a small screen',result:'Failed',evidence:'Synthetic run D-02. At 320 px the reserve button extended beyond the right edge.'},
+    {name:'Email receipt',result:'Not run',evidence:'The example environment has no mail service.'}
+  ],
+  issues:'The reserve button clips on narrow screens. Receipt delivery is still untested.',
+  next:'Correct the mobile layout, rerun the narrow-screen check and test a receipt in a mail sandbox.',
+  owner:'Example delivery team'
+},true));
+el('copy').addEventListener('click',async()=>{
+  const text=markdown(collect());
+  try{
+    await navigator.clipboard.writeText(text);
+    el('notice').textContent='Markdown copied to the clipboard.';
+  }catch{
+    el('manual-text').value=markdown(collect());
+    el('manual').hidden=false;
+    el('manual-text').focus();
+    el('manual-text').select();
+    el('notice').textContent='Automatic copy is unavailable. Use the selected text below.';
+  }
+});
+el('dismiss').addEventListener('click',()=>{el('manual').hidden=true;el('notice').textContent='';el('copy').focus()});
+el('save').addEventListener('click',()=>{
+  const d=collect();
+  const slug=(d.project+' '+d.revision).toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,75).replace(/^-|-$/g,'');
+  const link=document.createElement('a');
+  const url=URL.createObjectURL(new Blob([markdown(d)],{type:'text/markdown;charset=utf-8'}));
+  link.href=url;
+  link.download=(d.example?'example-':'')+(slug?slug+'-':'')+'handoff.md';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  el('notice').textContent='Download requested. Check your browser’s downloads.';
+});
+el('print').addEventListener('click',()=>window.print());
+addRow();
+render();
+</script>
+</body>
+</html>

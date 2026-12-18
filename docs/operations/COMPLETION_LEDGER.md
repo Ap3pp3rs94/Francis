@@ -130,6 +130,22 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-17 - DGX Orb companion and local Reply continuity
+
+The [DGX desktop companion](../../apps/dgx_orb/README.md) adds local model
+selection and preparation, one Reply history across engines, working goals,
+private venture previews, ATOM launch checks and paper portfolio accounting.
+The [release handoff builder](../../apps/dgx_orb/release-handoff-builder.html)
+runs offline. The Linux test entry point is `tests/unit/test_dgx_orb.py`.
+
+The packaged source passed 165 offline tests and four scenario dry runs.
+On a configured Spark, disposable live scenarios exercised goal creation from
+an empty conversation and offer generation with synthetic counts and simulated
+trades. No real sales, trades or customer contact were part of those checks.
+
+The desktop still depends on separately installed models and host services.
+This addition grants no billing or brokerage access and leaves Stage 18 open.
+
 ### 2026-07-24 - Stage 18 copy-creation runtime proof accepted
 
 Current posture: Stage 18 remains open and now reads 2 of 8. The governed

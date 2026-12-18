@@ -1,0 +1,8 @@
+# Private session state if a developer starts a helper from this checkout.
+candidate/runtime/
+operations/
+*.sqlite*
+*.db
+*.gguf
+*.log
+offer-*.html
