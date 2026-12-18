@@ -1,6 +1,6 @@
 """Read-only learning projection shared by the journal, Reply and the Orb.
 
-Only fixed lesson IDs, counts and per-model results leave the worker. Keep the
+Only fixed IDs, counts, bounded readings and per-model results leave the worker. Keep the
 candidate stack and all source access off the GTK thread. No second history.
 """
 
@@ -44,6 +44,19 @@ REASONS = {
 }
 _ERRORS = (*state._ERRORS, RuntimeError, IndexError, sqlite3.Error)
 _LIMIT = 16384
+_SYSTEM_FINDINGS = {
+    "": "Baseline recorded · No finding reported.",
+    "memory": "Review available memory.",
+    "disk": "Review available disk space.",
+    "load": "Review system load.",
+    "gpu": "High GPU usage before practice on three checks.",
+    "latency": "Review Reply latency.",
+    "frames": "Review map frame failures.",
+    "refresh": "Review map refresh delays.",
+    "practice": "Several practice rounds ran slowly.",
+    "stalled": "Three practice attempts ended without a score.",
+    "preload": "Replaying past model choices suggests a different preload strategy could help.",
+}
 
 
 @dataclass(frozen=True)
@@ -91,6 +104,60 @@ class Daytime:
 
 
 @dataclass(frozen=True)
+class Continuous:
+    """The current or most recently recorded cycle. Progress alone never indicates a live call."""
+
+    day: str
+    cycle: int
+    topic: str
+    basis: str
+    rounds: tuple
+    scores: tuple
+
+    @property
+    def progress(self):
+        return f"Cycle {self.cycle} · {sum(self.rounds)}/10 rounds complete"
+
+    def active(self, keys):
+        return sum(self.rounds) < 10 and "local.continuous" in keys and "lesson.study." + self.topic in keys
+
+    def describe(self):
+        yield self.day + " · " + self.progress
+        yield REASONS[self.basis]
+        yield f"Qwen · {self.rounds[0]}/5 rounds. Bolt · {self.rounds[1]}/5 rounds."
+        for key, before, after, adopted in self.scores:
+            yield f"{key.title()} · {before}/12 to {after}/12 · " + ("Adopted" if adopted else "Kept prior")
+
+
+@dataclass(frozen=True)
+class SystemReview:
+    """Last recorded sample. The live capability marker has a separate lifetime."""
+
+    stamp: int
+    count: int
+    free_mib: int | None
+    disk_free_mib: int | None
+    signal: str
+    gpu_percent: int | None = None
+    gpu_temp_c: int | None = None
+
+    def describe(self):
+        when = time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(self.stamp))
+        yield "Last sample · " + when
+        yield f"{self.count} sample" + ("s" if self.count != 1 else "") + " recorded"
+        if self.free_mib is not None:
+            yield f"Available memory · {self.free_mib:,} MiB"
+        if self.disk_free_mib is not None:
+            yield f"Free disk space · {self.disk_free_mib:,} MiB"
+        if self.gpu_percent is not None:
+            temperature = f" · {self.gpu_temp_c} °C" if self.gpu_temp_c is not None else ""
+            yield f"GPU before practice · {self.gpu_percent}%" + temperature
+        if self.free_mib is None and self.disk_free_mib is None:
+            yield "Memory and disk readings unavailable."
+        yield _SYSTEM_FINDINGS[self.signal]
+
+
+@dataclass(frozen=True)
 class Outlook:
     target: str = ""
     topic: str = ""
@@ -100,16 +167,21 @@ class Outlook:
     limited: bool = False
     history: tuple = ()
     daytime: Daytime | None = None
+    continuous: Continuous | None = None
+    system: SystemReview | None = None
 
     @property
     def topics(self):
         extra = "capability" if self.daytime else ""
-        return tuple(dict.fromkeys(t for t in (self.topic, extra, *(r.topic for r in self.history)) if t))
+        current = self.continuous.topic if self.continuous else ""
+        return tuple(dict.fromkeys(t for t in (self.topic, current, extra, *(r.topic for r in self.history)) if t))
 
     def latest(self, topic):
         return next((r for r in self.history if r.topic == topic), None)
 
     def describe(self, topic):
+        if self.continuous and self.continuous.topic == topic:
+            yield from self.continuous.describe()
         if self.daytime and topic == "capability":
             yield from self.daytime.describe()
         if topic == self.topic and topic:
@@ -148,6 +220,14 @@ def project(target, progress):
     ]
     if session := data.get("daytime"):
         wire.append([session[key] for key in ("day", "rounds", "scores", "posted")])
+    if (cycle := data.get("continuous")) is not None:
+        if not session:
+            wire.append(None)
+        wire.append([cycle[key] for key in ("day", "cycle", "topic", "basis", "rounds", "scores")])
+    if (system := data.get("system")) is not None:
+        # Preserve the positions of both optional practice records.
+        wire.extend([None] * (9 - len(wire)))
+        wire.append(system)
     return wire
 
 
@@ -169,24 +249,71 @@ def _scores(scores):
     return tuple(tuple(s) for s in scores)
 
 
-def decode(message):
-    target, topic, basis, count, days, limited, history, *extra = message
-    session = None
-    if extra:
-        ((stamp, rounds, scores, posted),) = extra
+def _rounds(stamp, rounds, scores):
+    if (
+        type(stamp) is not str
+        or date.fromisoformat(stamp).isoformat() != stamp
+        or stamp > date.today().isoformat()
+        or type(rounds) not in (tuple, list)
+        or len(rounds) != 2
+        or not all(type(n) is int and 0 <= n <= 5 for n in rounds)
+    ):
+        raise ValueError
+    scores = _scores(scores)
+    if {s[0] for s in scores} != {k for k, n in zip(("qwen", "bolt"), rounds, strict=True) if n == 5}:
+        raise ValueError
+    return tuple(rounds), scores
+
+
+def _system(values):
+    if type(values) is not list or len(values) not in (5, 7):
+        raise ValueError
+    stamp, count, free, disk, signal, *gpu = values
+    if gpu:
+        usage, temp = gpu
         if (
-            date.fromisoformat(stamp).isoformat() != stamp
-            or stamp > date.today().isoformat()
-            or type(rounds) not in (tuple, list)
-            or len(rounds) != 2
-            or not all(type(n) is int and 0 <= n <= 5 for n in rounds)
-            or type(posted) is not bool
+            type(usage) is not int
+            or not 0 <= usage <= 100
+            or (temp is not None and (type(temp) is not int or not 0 <= temp <= 150))
         ):
             raise ValueError
-        scores = _scores(scores)
-        if {s[0] for s in scores} != {k for k, n in zip(("qwen", "bolt"), rounds, strict=True) if n == 5}:
+    if (
+        type(stamp) is not int
+        or not 0 < stamp <= time.time()
+        or type(count) is not int
+        or not 1 <= count <= 360
+        or any(n is not None and (type(n) is not int or not 0 <= n < 2**63) for n in (free, disk))
+        or type(signal) is not str
+        or signal not in _SYSTEM_FINDINGS
+    ):
+        raise ValueError
+    return SystemReview(stamp, count, free, disk, signal, *gpu)
+
+
+def decode(message):
+    target, topic, basis, count, days, limited, history, *extra = message
+    session = continuous = None
+    if len(extra) > 3 or (extra and extra[-1] is None):
+        raise ValueError
+    if extra and extra[0] is not None:
+        stamp, rounds, scores, posted = extra[0]
+        if type(posted) is not bool:
             raise ValueError
-        session = Daytime(stamp, tuple(rounds), scores, posted)
+        session = Daytime(stamp, *_rounds(stamp, rounds, scores), posted)
+    if len(extra) >= 2 and extra[1] is not None:
+        if type(extra[1]) not in (tuple, list):
+            raise ValueError
+        stamp, cycle, name, reason, rounds, scores = extra[1]
+        if (
+            type(cycle) is not int
+            or not 1 <= cycle <= 2147483647
+            or type(name) is not str
+            or name not in TITLES
+            or type(reason) is not str
+            or reason not in REASONS
+        ):
+            raise ValueError
+        continuous = Continuous(stamp, cycle, name, reason, *_rounds(stamp, rounds, scores))
     if not (
         re.fullmatch(r"(?:[0-9a-f]{64})?", target)
         and type(count) is int
@@ -224,7 +351,8 @@ def decode(message):
         ):
             raise ValueError
         runs.append(Lesson(day, name, reason, _scores(scores), partial))
-    return Outlook(target, topic, basis, count, days, limited, tuple(runs), session)
+    system = _system(extra[2]) if len(extra) == 3 else None
+    return Outlook(target, topic, basis, count, days, limited, tuple(runs), session, continuous, system)
 
 
 def collect(life):
@@ -252,6 +380,7 @@ def _revision():
         chat.parent / ".initiative" / "settings.json",
         state.sources.REVIEWS,
         state.ROOT / "nightly.json",
+        state.ROOT / "system-review.json",
         state.ROOT / "correction-practice.json",
         state.ROOT / "life.json",
     )

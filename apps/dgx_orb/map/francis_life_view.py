@@ -278,8 +278,14 @@ def _journal(update):
                 panel.Line("body", next_subject),
             )
         )
+    if outlook.system:
+        items.append(panel.Line("section", "SYSTEM REVIEW", "", "CYAN"))
+        items.extend(panel.Line("body", line) for line in outlook.system.describe())
     if outlook.topics:
         items.append(panel.Line("section", "PRACTICE", "", "CYAN"))
+        if outlook.continuous:
+            items.append(panel.Line("title", growth.TITLES[outlook.continuous.topic]))
+            items.extend(panel.Line("body", line) for line in outlook.continuous.describe())
         if outlook.daytime:
             items.append(panel.Line("title", growth.TITLES["capability"]))
             items.extend(panel.Line("body", line) for line in outlook.daytime.describe())

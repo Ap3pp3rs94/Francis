@@ -122,13 +122,17 @@ def active(registry, keys, rows, current):
         found[key] = overview.Edge(parent, node.key, node.title, detail, "capability")
 
     for key in keys:
+        if key == "local.continuous":
+            cycle = getattr(getattr(current, "outlook", None), "continuous", None)
+            if not cycle or not cycle.active(keys):
+                continue
         if key in calls.LOCAL:
             add(
                 key,
                 "model"
-                if key in ("local.nightly", "local.daytime")
+                if key in ("local.nightly", "local.daytime", "local.continuous")
                 else None
-                if key == "local.post_report"
+                if key in ("local.post_report", "local.system_review")
                 else "reply",
             )
         elif not key.startswith(("local.", "lesson.")):

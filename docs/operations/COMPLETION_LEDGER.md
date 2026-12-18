@@ -130,6 +130,40 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 16:20Z - Ongoing practice and DGX performance checks
+
+Roadmap area:
+P1_INTERFACE, P8_MEMORY and P9_OBSERVABILITY on the DGX Orb
+
+[Ongoing practice](../../apps/dgx_orb/self-direction.md#ongoing-practice-and-system-checks)
+uses idle two-minute checks to compare methods for six skills on local
+examples. It reserves dated work, rotates topics and can revisit verified
+misses. Reply can report a change that passed a separate assessment.
+The Life journal distinguishes recorded checks from calls in progress.
+
+A bounded private review compares available memory, storage, GPU usage,
+system load, render counters, sampled Reply and practice times, and verified
+preload predictions. Extra rounds can yield to pressure. Recurring findings
+can prompt a private proposal. The review grants no machine configuration
+authority. The offline model launch test now uses its own disposable engine
+fixture and checks rejection of a writable executable.
+
+Both public and customized builds passed 669 checks in 76 suites plus four
+scenario dry runs. Checks covered interruption, topic selection, adoption,
+missing GPU data, repeated readings, recovery and quiet delivery. The Spark
+saved real practice rounds. A live connection appeared during inference and
+cleared afterward. The installed journal and Reply agreed on saved progress
+and surfaced a verified GPU observation. The original night plan remained
+intact across the renderer update.
+
+Remaining truthful gap:
+
+A few live rounds cannot establish sustained improvement. Synthetic tests
+cover pressure and alert paths. Sparse samples can miss brief spikes or
+individual replies. A preload match alone cannot establish lower latency.
+The comparisons select instructions within existing skills. They do not
+train model weights or apply driver, power or operating system changes.
+
 ### 2026-12-18 14:19Z - One-day capability practice on the Spark
 
 Roadmap area:

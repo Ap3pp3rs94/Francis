@@ -35,6 +35,11 @@ class Nightly(unittest.TestCase):
         self.enterContext(patch.object(n.state.sources, "CHAT", self.chat.file))
         self.enterContext(patch.object(n.routes, "CHAT", self.chat.file))
         self.enterContext(patch.object(n.routes.models, "STATE_DIR", root / "models"))
+        self.enterContext(patch.object(w.activity, "ROOT", root / "activity"))
+        self.improvement = Mock()
+        self.improvement.review.return_value = False
+        self.improvement.snapshot.return_value = None
+        self.enterContext(patch.dict(sys.modules, francis_improvement=self.improvement))
         for m in (n, w.watcher, chat):
             self.enterContext(patch.object(m, "STOP", root / "STOP"))
         self.enterContext(patch.object(n.state, "watching", return_value=True))
@@ -68,6 +73,183 @@ class Nightly(unittest.TestCase):
 
     def tick(self):
         return w.tick(recurring=True)
+
+    def test_continuous_compares_both_models_and_shares_only_verified_gains_once(self):
+        self.observe()
+        self.assertEqual(w.main(["--continuous"]), 0)
+        first = n.begin_continuous(DAY)
+        self.assertEqual((first["topic"], first["reason"], first["count"]), ("numbers", "feedback", 1))
+        self.assertEqual(n.begin_continuous(DAY), first)
+        before = n.read()["events"]
+        self.quiet.return_value = True
+
+        def completed(run, task):
+            engine, step = task
+            return WIN[step] if engine == "qwen" and run["cycle"] == 1 else FULL
+
+        with patch.object(w, "_supervise", side_effect=completed) as supervisor:
+            for step in range(10):
+                self.assertTrue(w.tick(ongoing=True))
+                status = n.progress()["continuous"]
+                self.assertEqual(sum(status["rounds"]), step + 1)
+                self.assertEqual(len(status["scores"]), sum(r == 5 for r in status["rounds"]))
+                self.assertEqual(supervisor.call_count, step + 1)
+            self.assertTrue(n.guidance("qwen", QUESTION, []))
+            self.assertFalse(n.guidance("bolt", QUESTION, []))
+            result = n.continuous_result(n.continuous())
+            self.assertIn("12/12", result)
+            self.assertIn("6/12", result)
+            w._share_gain()
+            self.assertFalse(self.messages())
+            self.assertTrue(w.tick(ongoing=True))
+            self.assertEqual(n.continuous()["cycle"], 2)
+            self.assertNotEqual(n.continuous()["topic"], first["topic"])
+            self.assertIn(result, n.continuous_summary())
+            self.quiet.return_value = False
+            w._share_gain()
+            self.assertEqual(self.messages(), [result])
+            for _ in range(9):
+                self.assertTrue(w.tick(ongoing=True))
+            w._share_gain()
+            self.assertEqual(self.messages(), [result])
+        self.assertEqual(n.read()["events"], before)
+        self.assertEqual(n.begin(NEXT)["topic"], "numbers")
+
+    def test_continuous_rotates_around_dated_lessons_and_a_retained_request(self):
+        self.at(NEXT, 8)
+        n.set_continuous(True)
+        night = n.begin(NEXT)
+        day = n.start_daytime(NEXT)
+        self.observe()
+        item = self.chat.post_human("Choose my next lesson")
+        chosen = n.select_next(item["text"], item["input_id"])
+        self.chat.settle(item["id"], reply="Recorded")
+        self.assertEqual(chosen, "numbers")
+        reserved = {chosen, night["topic"], day["topic"]}
+        before = n.read()
+        topics = set()
+        for cycle in (1, 2, 3):
+            run = n.begin_continuous(NEXT)
+            self.assertEqual((run["cycle"], run["reason"]), (cycle, "rotation"))
+            self.assertNotIn(run["topic"], reserved | topics)
+            topics.add(run["topic"])
+            run["scores"] = {engine: dict.fromkeys(w.lesson.STEPS, FULL) for engine in w.lesson.ENGINES}
+            n.save_run(run)
+        for key in ("choice", "daytime", "history", "events"):
+            self.assertEqual(n.read()[key], before[key])
+        self.assertEqual(n.begin(NEXT + timedelta(days=1))["topic"], chosen)
+
+    def test_continuous_yields_to_chat_manual_mode_pause_mute_and_memory_pressure(self):
+        n.set_continuous(True)
+        with patch.object(w, "_supervise", return_value=FULL) as supervisor:
+            self.mode.return_value = "qwen"
+            self.assertFalse(w.tick(ongoing=True))
+            self.mode.return_value = "auto"
+            self.settings.configure(muted=True)
+            self.assertFalse(w.tick(ongoing=True))
+            self.settings.configure(muted=False)
+            with n.state.edit() as journal:
+                n.state.set_paused(journal, True)
+            self.assertFalse(w.tick(ongoing=True))
+            with n.state.edit() as journal:
+                n.state.set_paused(journal, False)
+            item = self.chat.post_human("One question")
+            self.assertFalse(w.tick(ongoing=True))
+            self.chat.settle(item["id"], reply="Ready")
+            self.assertIsNone(n.continuous())
+            with patch.object(w.pm, "_available", return_value=0):
+                self.assertFalse(w.tick(ongoing=True))
+            supervisor.assert_not_called()
+            run = n.begin_continuous(DAY)
+
+            def interrupted(*_):
+                self.chat.post_human("Wait")
+                return FULL
+
+            supervisor.side_effect = interrupted
+            self.assertFalse(w.tick(ongoing=True))
+            self.assertEqual(n.continuous(), run)
+            self.chat.mark_interrupted()
+            supervisor.side_effect = None
+            self.assertTrue(w.tick(ongoing=True))
+            self.assertEqual(sum(n.progress()["continuous"]["rounds"]), 1)
+
+    def test_continuous_successful_recheck_replaces_old_miss(self):
+        n.set_continuous(True)
+        original = n.begin_continuous(DAY)
+        checks = []
+        for index in range(len(n._TOPICS) * 2 + 1):
+            run = n.begin_continuous(DAY)
+            if run["topic"] == original["topic"]:
+                checks.append(run["reason"])
+            bits = PART if index == 0 else FULL
+            run["scores"] = {engine: dict.fromkeys(w.lesson.STEPS, bits) for engine in w.lesson.ENGINES}
+            n.save_run(run)
+        self.assertEqual(checks, ["rotation", "recheck", "rotation"])
+        with self.assertRaises(ValueError):
+            n.save_run(original)
+        self.assertTrue(n.complete(n.continuous()))
+
+    def test_continuous_lower_memory_model_can_advance_without_its_peer(self):
+        n.set_continuous(True)
+        available = min(w.pm.MIN_MIB[key] for key in w.lesson.ENGINES) + 16384
+        with patch.object(w.pm, "_available", return_value=available), patch.object(w, "_supervise", return_value=FULL):
+            for _ in w.lesson.STEPS:
+                self.assertTrue(w.tick(ongoing=True))
+            self.assertFalse(w.tick(ongoing=True))
+            self.assertEqual(sorted(n.progress()["continuous"]["rounds"]), [0, 5])
+            self.assertFalse(n.complete(n.continuous()))
+        with patch.object(w, "_supervise", return_value=FULL):
+            self.assertTrue(w.tick(ongoing=True))
+            self.assertEqual(sorted(n.progress()["continuous"]["rounds"]), [1, 5])
+
+    def test_continuous_requires_opt_in_and_respects_learning_controls(self):
+        with patch.object(w, "_supervise", return_value=FULL) as supervisor:
+            self.assertFalse(w.tick(ongoing=True))
+            chat.life.handle("/life learning always")
+            self.assertTrue(w.tick(ongoing=True))
+            session = n.continuous()
+            chat.life.handle("/life learning nights")
+            self.assertTrue(n.read()["enabled"])
+            self.assertFalse(w.tick(ongoing=True))
+            self.assertFalse(n.continuous_summary())
+            self.assertIsNone(n.progress()["continuous"])
+            chat.life.handle("/life learning always")
+            self.assertEqual(n.begin_continuous(DAY), session)
+            chat.life.handle("/life learning off")
+            self.assertFalse(w.tick(ongoing=True))
+            self.assertFalse(n.set_continuous(True))
+            chat.life.handle("/life learning forget")
+            self.assertIsNone(n.read())
+            self.assertFalse(w.tick(ongoing=True))
+            supervisor.assert_called_once()
+
+    def test_scheduled_prioritizes_overnight_and_daytime_before_an_idle_batch(self):
+        self.at(NEXT, 8)
+        n.set_continuous(True)
+        n.start_daytime(NEXT)
+        with patch.object(w, "_supervise", return_value=FULL) as supervisor:
+            w.scheduled()
+            self.improvement.review.assert_called_once_with(w._deliver)
+            self.assertTrue(n.current()["posted"])
+            self.assertIn("Overnight practice", self.messages()[0])
+            supervisor.assert_not_called()
+            for step in range(10):
+                w.scheduled()
+                self.assertEqual(supervisor.call_count, step + 1)
+                self.assertEqual(supervisor.call_args.args[0]["reason"], "daytime")
+            w.scheduled()
+            self.assertTrue(n.daytime()["posted"])
+            self.assertIn("Daytime practice", self.messages()[1])
+            self.assertIsNone(n.continuous())
+            self.improvement.review.return_value = True
+            w.scheduled()
+            self.assertEqual(supervisor.call_count, 10)
+            self.assertIsNone(n.continuous())
+            self.improvement.review.return_value = False
+            w.scheduled()
+            self.assertEqual(supervisor.call_count, 11)
+            self.assertEqual(sum(n.progress()["continuous"]["rounds"]), 1)
 
     def test_one_day_request_compares_real_batches_and_preserves_night_choice(self):
         self.at(DAY, 8)

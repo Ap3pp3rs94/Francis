@@ -41,7 +41,7 @@ _REASONS = {
     "retry": "A question needed another attempt in Reply.",
     "uncertain": "I expressed uncertainty in Reply.",
     "forecast": "A forecast was marked missed in my review log.",
-    "recheck": "I missed details in the previous morning’s test.",
+    "recheck": "I missed details in an earlier test.",
     "rotation": "I found no clear difficulty yesterday, so I chose a skill I haven’t checked recently.",
 }
 # These translate the fixed instructions into observations in Reply. No generated output becomes a rule.
@@ -62,7 +62,10 @@ def _day(value):
 def _validate(book):
     if (
         type(book) is not dict
-        or set(book) - {"choice", "daytime"} != {"enabled", "first", "events", "history", "methods"}
+        or set(book) - {"choice", "daytime", "always", "cycles"} != {"enabled", "first", "events", "history", "methods"}
+        or type(book.get("always", False)) is not bool
+        or type(book.get("cycles", [])) is not list
+        or len(book.get("cycles", [])) > 32
         or type(book["enabled"]) is not bool
         or not _day(book["first"])
         or type(book["events"]) is not list
@@ -98,12 +101,26 @@ def _validate(book):
         seen.add(token)
     previous = ""
     sessions = book["history"] + ([book["daytime"]] if "daytime" in book else [])
-    for index, run in enumerate(sessions):
-        daytime = index == len(book["history"])
+    prior_cycle = 0
+    for index, run in enumerate(sessions + book.get("cycles", [])):
+        if type(run) is not dict:
+            raise ValueError
+        repeat = index >= len(sessions)
+        daytime = not repeat and index == len(book["history"])
+        if repeat:
+            if (
+                type(run.get("cycle")) is not int
+                or not prior_cycle < run["cycle"] <= 2147483647
+                or run["reason"] == "requested"
+            ):
+                raise ValueError
+            prior_cycle = run["cycle"]
         if (
-            set(run) != {"day", "scores", "posted", "prior", "topic", "reason", "count", "limited"}
+            set(run)
+            != {"day", "scores", "posted", "prior", "topic", "reason", "count", "limited"}
+            | ({"cycle"} if repeat else set())
             or type(run["limited"]) is not bool
-            or (not daytime and run["day"] <= previous)
+            or (not daytime and not repeat and run["day"] <= previous)
             or (run["reason"] == "daytime") != daytime
             or (daytime and (run["topic"] != "capability" or run["count"] or run["limited"]))
             or run["topic"] not in _TOPICS
@@ -131,7 +148,7 @@ def _validate(book):
 
 
 def read():
-    return practice._read_private(_NAME, 65536, _validate)
+    return practice._read_private(_NAME, 131072, _validate)
 
 
 def _save(book):
@@ -160,10 +177,14 @@ def forget():
     except FileNotFoundError:
         return False
     try:
-        (state.ROOT / _NAME).unlink()
-        return True
-    except FileNotFoundError:
-        return False
+        removed = False
+        for name in (_NAME, "system-review.json"):
+            try:
+                (state.ROOT / name).unlink()
+                removed = True
+            except FileNotFoundError:
+                pass
+        return removed
     finally:
         os.close(fd)
 
@@ -370,6 +391,150 @@ def daytime():
     return book.get("daytime") if book and book["enabled"] else None
 
 
+def set_continuous(enabled):
+    fd = state.lock(_LOCK, create=False)
+    try:
+        book = read()
+        if not book or not book["enabled"] or type(enabled) is not bool:
+            return False
+        book["always"] = enabled
+        _save(book)
+        return True
+    finally:
+        os.close(fd)
+
+
+def _always(book):
+    return bool(book and book["enabled"] and book.get("always"))
+
+
+def continuous():
+    book = read()
+    if _always(book) and book.get("cycles"):
+        return book["cycles"][-1]
+    return None
+
+
+def complete(run):
+    return all("transfer" in scores for scores in run["scores"].values())
+
+
+def _reserved(book, stamp):
+    skip = {_requested(book, stamp)}
+    if book["history"] and book["history"][-1]["day"] == stamp:
+        skip.add(book["history"][-1]["topic"])
+    if (session := book.get("daytime")) and session["day"] == stamp:
+        skip.add(session["topic"])
+    return skip
+
+
+def begin_continuous(today):
+    """Resume interrupted work, then prioritize difficulties without consuming overnight signals."""
+    fd = state.lock(_LOCK, create=False)
+    try:
+        book = read()
+        if not _always(book) or not _permitted():
+            return None
+        stamp = today.isoformat()
+        cycles = book.get("cycles", [])
+        last = cycles[-1] if cycles else None
+        skip = _reserved(book, stamp)
+        if last and last["day"] > stamp:
+            return None
+        if last and not complete(last) and last["topic"] not in skip:
+            if all(
+                "transfer" in last["scores"][key] or last["prior"][key] == _method(book, key, last["topic"])
+                for key in practice.ENGINES
+            ):
+                return last
+        # Avoid repeating one failure all day. After two other subjects it can compete again.
+        recent = {row["topic"]: row["cycle"] for row in cycles}
+        excluded = skip | {c["topic"] for c in cycles[-2:]}
+        topic, basis, count, limited = _choose(book, stamp, observed_only=True, exclude=excluded)
+        if not topic:
+            available = [t for t in _TOPICS if t not in excluded]
+            # Give older misses one fresh check before a routine rotation.
+            missed = set()
+            latest = {}
+            for old in book["history"] + cycles:
+                if complete(old) and (old["topic"] not in latest or latest[old["topic"]]["day"] <= old["day"]):
+                    latest[old["topic"]] = old
+            for old in latest.values():
+                if (
+                    old["topic"] in available
+                    and old["reason"] != "recheck"
+                    and any(
+                        "0" in scores["transfer" if _gain(old, key) else "check"]
+                        for key, scores in old["scores"].items()
+                    )
+                ):
+                    missed.add(old["topic"])
+            topic = min(available, key=lambda t: (recent.get(t, 0), t not in missed))
+            basis = "recheck" if topic in missed else "rotation"
+        run = dict(
+            day=stamp,
+            cycle=last["cycle"] + 1 if last else 1,
+            topic=topic,
+            reason=basis,
+            count=count,
+            limited=limited,
+            posted=False,
+            prior={key: _method(book, key, topic) for key in practice.ENGINES},
+            scores={key: {} for key in practice.ENGINES},
+        )
+        book["cycles"] = cycles[-31:] + [run]
+        _save(book)
+        return run
+    finally:
+        os.close(fd)
+
+
+def _cycle_reason(run):
+    if run["reason"] == "rotation":
+        return "I chose a skill I haven’t checked recently."
+    return _reason(run["topic"], run["reason"])
+
+
+def continuous_result(run):
+    lines = [
+        f"Practice cycle {run['cycle']} · {run['day']}",
+        f"I tested {_TOPICS[run['topic']]} on fresh examples.",
+        _cycle_reason(run),
+    ]
+    for key, before, after, gain in _result(run)["scores"]:
+        verb = "I kept my current method."
+        if gain:
+            verb = "In Auto I can now " + _CHANGES[run["topic"]][int(_gain(run, key) == "source")] + "."
+        lines.append(f"{key.title()} · Current method {before}/12, alternative {after}/12. " + verb)
+    return "\n".join(lines)
+
+
+def continuous_summary():
+    try:
+        book = read()
+        if not _always(book) or not _permitted():
+            return ""
+        cycles = book.get("cycles", [])
+        if not cycles:
+            return "Ongoing practice is enabled. I haven’t recorded a round yet."
+        run = cycles[-1]
+        if run["day"] > date.today().isoformat():
+            return ""
+        if complete(run):
+            return continuous_result(run)
+        rounds = sum(len(s) for s in run["scores"].values())
+        lines = [
+            f"Practice cycle {run['cycle']} · {run['day']}",
+            f"My focus is {_TOPICS[run['topic']]}. I’ve completed {rounds} of 10 rounds. I practice in short batches when the Orb is idle.",
+            _cycle_reason(run),
+        ]
+        if previous := next((r for r in reversed(cycles[:-1]) if complete(r)), None):
+            lines.append("Most recent finished comparison\n" + continuous_result(previous))
+        return "\n".join(lines)
+    except _ERRORS:
+        return ""
+
+
 def start_daytime(today):
     """One explicit local date. Never change the next overnight topic or enroll a second time."""
     fd = state.lock(_LOCK, create=False)
@@ -489,7 +654,22 @@ def progress(today=None):
         if daytime_run and daytime_run["day"] <= day:
             session = _result(daytime_run)
             session["rounds"] = tuple(len(daytime_run["scores"][engine]) for engine in practice.ENGINES)
+        ongoing = None
+        system = None
+        if _always(book):
+            import francis_improvement
+
+            system = francis_improvement.snapshot()
+        if _always(book) and book.get("cycles") and book["cycles"][-1]["day"] <= day:
+            run = book["cycles"][-1]
+            ongoing = dict(
+                _result(run),
+                cycle=run["cycle"],
+                rounds=tuple(len(run["scores"][engine]) for engine in practice.ENGINES),
+            )
         return dict(
+            continuous=ongoing,
+            system=system,
             daytime=session,
             topic=topic,
             label=_TOPICS.get(topic, ""),
@@ -509,7 +689,14 @@ def save_run(run):
     book = read()
     if not book or not book["enabled"]:
         raise ValueError
-    if run["reason"] == "daytime":
+    if "cycle" in run:
+        if not _always(book) or not book.get("cycles") or book["cycles"][-1]["cycle"] != run["cycle"]:
+            raise ValueError
+        original = book["cycles"][-1]
+        if any(run[k] != original[k] for k in ("day", "topic", "reason", "prior")):
+            raise ValueError
+        book["cycles"][-1] = run
+    elif run["reason"] == "daytime":
         if not book.get("daytime") or book["daytime"]["day"] != run["day"]:
             raise ValueError
         book["daytime"] = run
@@ -519,6 +706,10 @@ def save_run(run):
         book["history"][-1] = run
     for engine, scores in run["scores"].items():
         if _gain(run, engine):
+            if "cycle" in run and "transfer" in original["scores"][engine]:
+                continue
+            if "cycle" in run and run["prior"][engine] != _method(book, engine, run["topic"]):
+                raise ValueError
             book["methods"][engine][run["topic"]] = dict(day=run["day"], scores=scores, prior=run["prior"][engine])
     _save(book)
 
@@ -590,4 +781,4 @@ def summary():
     status = "Nightly practice is on." if book["enabled"] else "Nightly practice is off."
     latest = report(book["history"][-1]) if book["history"] else practice.summary()
     extra = report(book["daytime"]) if book.get("daytime") else ""
-    return "\n".join(filter(None, [status, extra, latest]))
+    return "\n".join(filter(None, [status, continuous_summary(), extra, latest]))

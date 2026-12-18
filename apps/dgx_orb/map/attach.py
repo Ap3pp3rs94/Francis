@@ -59,6 +59,17 @@ DAYTIME_RELOAD = """if hasattr(life_map, "growth") and "capability" not in life_
     _refresh_module(life_map)
 """
 
+CONTINUOUS_RELOAD = """if hasattr(life_map, "growth") and (
+        not hasattr(life_map.growth, "SystemReview") or not hasattr(life_map.growth.SystemReview, "gpu_percent")
+        or "local.system_review" not in life_map.capview.calls.LOCAL):
+    from importlib import reload as _refresh_module
+    _refresh_module(life_map.capview.calls)
+    _refresh_module(life_map.capview)
+    _refresh_module(life_map.growth)
+    _refresh_module(life_map.lessons)
+    _refresh_module(life_map)
+"""
+
 # Each anchor must be an entire, direct statement in its original scope.
 HOOKS = (
     (
@@ -69,6 +80,7 @@ HOOKS = (
         + GROWTH_RELOAD
         + CHOICE_RELOAD
         + DAYTIME_RELOAD
+        + CONTINUOUS_RELOAD
         + "_feed = life_map.Feed()\nactivity_rect = map_activity.activity_rect\n"
         "def activity_target(w,h,detail,x,y):\n    return map_activity.target(inspector_rect(w,h),detail,x,y)\n"
         "def enable_live_overlay():\n    _feed.enable()\n"

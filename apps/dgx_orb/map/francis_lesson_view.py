@@ -29,7 +29,15 @@ def lines(outlook, name):
     if name not in outlook.topics:
         return (panel.Line("headline", "Practice record unavailable"),)
     result = [panel.Line("headline", growth.TITLES[name])]
-    if outlook.latest(name) or name == "capability" and outlook.daytime and outlook.daytime.scores:
+    if (
+        outlook.latest(name)
+        or name == "capability"
+        and outlook.daytime
+        and outlook.daytime.scores
+        or outlook.continuous
+        and outlook.continuous.topic == name
+        and outlook.continuous.scores
+    ):
         result.append(
             panel.Line("body", "Each comparison shows details correct before and after a change on fresh exercises.")
         )
@@ -41,6 +49,13 @@ def lines(outlook, name):
 
 def active(outlook, keys):
     edges = []
+    cycle = outlook.continuous
+    if cycle and cycle.active(keys):
+        edges.append(
+            overview.Edge(
+                ACTIVE + "continuous", PREFIX + cycle.topic, growth.TITLES[cycle.topic], cycle.progress, "practice"
+            )
+        )
     for name in outlook.topics:
         title = growth.TITLES[name]
         node = PREFIX + name
@@ -74,6 +89,8 @@ def draw(c, w, h, frame, shift, selected, outlook, edges):
                 continue
             busy = any(e.kind == "practice" and key in (e.a, e.b) for e in edges)
             retained = any(r.changed for r in outlook.history if r.topic == name)
+            if outlook.continuous and name == outlook.continuous.topic:
+                retained = retained or any(score[3] for score in outlook.continuous.scores)
             if name == "capability" and outlook.daytime:
                 retained = retained or any(score[3] for score in outlook.daytime.scores)
             color = overview.SEA if busy else overview.MOON
@@ -95,7 +112,17 @@ def idle(c, ui, box, current):
     x, y, w, h = box
     view = current.outlook
     latest = view.history[0] if view.history else None
-    if view.daytime and view.daytime.day == growth.date.today().isoformat():
+    if cycle := view.continuous:
+        label = cycle.progress
+        title = growth.TITLES[cycle.topic]
+        note = "Open the lesson for round details"
+        detail = cycle.day + f" · Qwen {cycle.rounds[0]}/5 · Bolt {cycle.rounds[1]}/5"
+        if view.topic:
+            note = ("Tonight · " if view.basis == "requested" else "Possible tonight · ") + growth.TITLES[view.topic]
+            if h < 139:
+                label, title = title + f" · {sum(cycle.rounds)}/10 rounds", note
+        latest = None
+    elif view.daytime and view.daytime.day == growth.date.today().isoformat():
         label = view.daytime.progress
         title = growth.TITLES["capability"]
         note = "Report in Reply" if view.daytime.posted else "Open the lesson for round details"

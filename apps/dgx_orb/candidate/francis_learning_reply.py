@@ -97,8 +97,33 @@ _DAY = re.compile(
     r"|(?:tell me about|show me|how was) (?:your |the )?(?:daytime|capability) (?:practice|lesson|training|results)"
     r"|(?:did you|have you) (?:learn(?:ed)?|practice(?:d)?)(?: anything| something)? today)"
 )
+_ONGOING = re.compile(
+    r"(?:(?:so|and|hey|francis|hi|okay|please|good morning) )*"
+    r"(?:(?:what (?:are you|have you been)|are you|have you been|tell me what you(?:'re| are|'ve been| have been)) "
+    r"(?:still |currently |actively )?(?:learning|practicing|studying)(?: anything| something)?(?: new)?"
+    r"|(?:what (?:did you|have you)|did you|have you) (?:learn(?:ed|t)?|practic(?:e|ed)|stud(?:y|ied))"
+    r"(?: anything| something)?(?: new)? (?:on your own|by yourself|between chats|in the background|lately|recently)"
+    r"|what (?:did you teach|have you taught|are you teaching) yourself"
+    r"|how(?:'s| is) (?:your |the )?(?:ongoing |continuous |background )?(?:learning|practice) (?:going|coming along)"
+    r"|(?:tell me about|show me) (?:your |the )?(?:ongoing|continuous|background) (?:learning|practice))"
+    r"(?: (?:right now|now|at the moment|on your own|by yourself|between chats|in the background|lately|recently))?"
+    r"(?: francis)?"
+)
+_ONGOING_FOLLOW = re.compile(
+    r"(?:(?:so|and|ok|okay|but) )?(?:why (?:that(?: one| topic| skill)?|did you (?:pick|choose) (?:that|it))"
+    r"|what (?:did you (?:pick|choose|learn)|are you testing|have you found|have you learned(?: so far)?)"
+    r"|(?:did you learn|have you learned) (?:anything|something)(?: new)?"
+    r"|how(?:'s| is) (?:that|it) (?:going|coming along)|how far (?:along )?are you"
+    r"|are you (?:done|finished)(?: yet)?|any (?:progress|results|updates)(?: yet)?)"
+)
+_OTHER_SESSION = re.compile(
+    r"\b(?:night|overnight|nightly|tonight|morning report|this morning|daytime|today|at work|during the day)\b", re.I
+)
+_CURRENT = re.compile(r"\b(?:ongoing|continuous|background|on your own|between chats|right now|still learning)\b", re.I)
+_CYCLE = re.compile(r"^Practice cycle [1-9]\d* · \d{4}-\d{2}-\d{2}(?:\n|$)")
+_UNVERIFIED = "I can’t verify my ongoing practice right now."
 _RELATED = re.compile(
-    r"\b(?:your (?:morning report|nightly|(?:next |last |overnight )?(?:practice|lesson|training|learning))"
+    r"\b(?:your (?:morning report|nightly|(?:next |last |overnight |ongoing |continuous |background )?(?:practice|lesson|training|learning))"
     r"|you(?:['’](?:ve|re|ll|d))? (?:(?:already|actually|recently|just|will|have|been|were|are|still|also|really|can|could) ){0,4}"
     r"(?:learn(?:ed|t|ing)?|practic(?:e|ed|ing)|stud(?:y|ied|ying)|did some learning)"
     r"|(?:overnight|nightly|tonight['’]s) (?:practice|learning|lesson|report)|model switch)\b",
@@ -127,7 +152,12 @@ def _plain(text):
 def direct(text):
     q = _plain(text)
     return bool(
-        _ACK.fullmatch(q) or _NEXT.fullmatch(q) or _PICK.fullmatch(q) or _ABILITY.fullmatch(q) or _DAY.fullmatch(q)
+        _ACK.fullmatch(q)
+        or _NEXT.fullmatch(q)
+        or _PICK.fullmatch(q)
+        or _ABILITY.fullmatch(q)
+        or _DAY.fullmatch(q)
+        or _ONGOING.fullmatch(q)
     )
 
 
@@ -150,6 +180,8 @@ def abilities():
         book = nightly.read()
         if book and book["enabled"] and nightly._permitted():
             status = "Nightly practice is enabled."
+            if nightly._always(book):
+                status += " I also look for recurring problems on this Spark and practice during idle time in Auto. Ask me how the DGX is doing."
         elif book and not book["enabled"]:
             status = "Nightly practice is turned off."
         else:
@@ -177,6 +209,8 @@ def checked(response, body):
 
 
 def followup(text, answer):
+    if isinstance(answer, str) and _CYCLE.match(answer):
+        return True
     if isinstance(answer, str) and (
         description(answer)
         or answer.startswith(
@@ -299,7 +333,7 @@ def _summary(run, *, engine="", short=False):
     return " ".join(parts)
 
 
-def _recent(run, input_id, *, topic=""):
+def _recent(run, input_id, *, topic="", cycle=""):
     """Only a retained report or one of our own verifiable answers can anchor 'why?'."""
     if not input_id or not re.fullmatch("[a-f0-9]{32}", input_id):
         return False
@@ -325,6 +359,8 @@ def _recent(run, input_id, *, topic=""):
         if author != "Francis" or status != "ready" or ident != previous - 1:
             return False
         if parent is None:
+            if cycle:
+                return False
             if topic:
                 return body in (_REPAIR + _plan(topic), _REPAIR + _TOOLS + _plan(topic))
             return bool(body and body == _posted(run)) or body == correction(run)
@@ -341,6 +377,13 @@ def _recent(run, input_id, *, topic=""):
             previous = parent
             rows = rows[2:]
             continue
+        if cycle:
+            # Rounds can advance while the user types. Match only the same
+            # verified day and cycle. Never use the old answer as evidence.
+            return bool(
+                body.startswith(cycle)
+                and (_ONGOING.fullmatch(prompt) or _ONGOING_FOLLOW.fullmatch(prompt) or _FOLLOW.fullmatch(prompt))
+            )
         if (
             run
             and run["reason"] == "daytime"
@@ -369,6 +412,22 @@ def _recent(run, input_id, *, topic=""):
     return False
 
 
+def _ongoing(input_id, *, explicit):
+    """The worker owns the status, comparisons and permission checks."""
+    if not (explicit or input_id):
+        return ""
+    try:
+        status = nightly.continuous_summary()
+        if not isinstance(status, str) or not status or len(status) >= 4000:
+            return ""
+        if explicit:
+            return status
+        cycle = _CYCLE.match(status)
+        return status if cycle and _recent(None, input_id, cycle=cycle.group()) else ""
+    except _ERRORS:
+        return ""
+
+
 def answer(text, input_id=None):
     q = _plain(text)
     if _ABILITY.fullmatch(q):
@@ -382,6 +441,12 @@ def answer(text, input_id=None):
             pass
         return _UNSAVED
     follow = _FOLLOW.fullmatch(q)
+    ongoing = _ONGOING.fullmatch(q)
+    if ongoing or _ONGOING_FOLLOW.fullmatch(q) or follow:
+        if status := _ongoing(input_id, explicit=bool(ongoing)):
+            return status
+        if ongoing and not _DAY.fullmatch(q):
+            return _UNVERIFIED
     if not (follow or _ACK.fullmatch(q) or _NEXT.fullmatch(q) or _PLAN.fullmatch(q) or _DAY.fullmatch(q)):
         return None
     try:
@@ -394,7 +459,7 @@ def answer(text, input_id=None):
                     return _miss(session)
                 return _summary(session, engine=next((k for k in practice.ENGINES if k in q), ""), short=True)
             if _DAY.fullmatch(q) and not _ACK.fullmatch(q):
-                return "I can’t verify a daytime exercise for today."
+                return _UNVERIFIED if ongoing else "I can’t verify a daytime exercise for today."
         if _PLAN.fullmatch(q) or (follow and q in ("why", "tell me more", "what did you pick")):
             data = nightly.progress()
             if data and data["basis"] == "requested" and _recent(None, input_id, topic=data["topic"]):
@@ -441,13 +506,23 @@ def answer(text, input_id=None):
 
 def grounding(body, input_id):
     try:
+        q = _plain(body)
         related = _RELATED.search(body)
-        if not related and not (_REFERENCE.search(body) or _FOLLOW.fullmatch(_plain(body))):
+        ongoing = _ONGOING.fullmatch(q)
+        if not (related or ongoing or _REFERENCE.search(body) or _FOLLOW.fullmatch(q) or _ONGOING_FOLLOW.fullmatch(q)):
             return ""
-        data = nightly.progress()
         plan = ""
+        if not _OTHER_SESSION.search(body) and (not related or related.group().lower() != "model switch"):
+            if status := _ongoing(input_id, explicit=bool(ongoing or related)):
+                plan = (
+                    "\nVerified ongoing practice, separate from daytime and overnight work. Use only the recorded status and results. "
+                    + status
+                )
+            if ongoing or (not related and plan) or (related and _CURRENT.search(body)):
+                return plan
+        data = nightly.progress()
         if data and data["basis"] == "requested" and (related or _recent(None, input_id, topic=data["topic"])):
-            plan = "\nVerified plan only, no result yet. " + _plan(data["topic"])
+            plan += "\nVerified plan only, no result yet. " + _plan(data["topic"])
         session = _day_run()
         if session and (related or _recent(session, input_id)):
             plan += "\nSeparate verified daytime practice. " + _day_status(session)

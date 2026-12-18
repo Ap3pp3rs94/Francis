@@ -1,4 +1,4 @@
-"""Reproducible two-field drills from a skill and a local calendar date. No live inputs."""
+"""Reproducible two-field drills for a skill, local date and optional practice cycle."""
 
 from dataclasses import replace
 from datetime import date
@@ -389,13 +389,36 @@ _BUILD = dict(
 )
 
 
-def cases(topic, day):
+def _series(day, cycle):
+    # The word bank alone can repeat a subject across cycles. A unique
+    # alphabetic suffix keeps the subject distinct without adding quantities
+    # to arithmetic questions or revealing which answer is correct.
+    number = (day.toordinal() << 31) | cycle
+    suffix = ""
+    while number:
+        number, digit = divmod(number, 26)
+        suffix = chr(65 + digit) + suffix
+    return "-" + suffix
+
+
+def cases(topic, day, *, cycle=None):
     if topic not in TACTICS or date.fromisoformat(day).isoformat() != day:
         raise ValueError("Unknown skill or invalid date.")
-    rng = Random(f"drills-v1/{topic}/{day}")
+    if cycle is not None and (type(cycle) is not int or not 1 <= cycle <= 2_147_483_647):
+        raise ValueError("Invalid practice cycle.")
+    seed = f"drills-v1/{topic}/{day}"
+    rng = Random(seed if cycle is None else f"{seed}/cycle/{cycle}")
     words = iter(rng.sample(_WORDS, 60))
+    order = list(range(12))
+    suffix = ""
+    if cycle is not None:
+        suffix = _series(date.fromisoformat(day), cycle)
+        # Reorder within each half only. Assessment templates must never
+        # appear in the practice prompts or examples in the report.
+        order = rng.sample(range(6), 6) + rng.sample(range(6, 12), 6)
     rows = []
-    for i in range(12):
+    for i in order:
         name, a, b, x, y = (next(words) for _ in range(5))
+        name += suffix
         rows.append(_numbers(i, name, rng) if topic == "numbers" else _BUILD[topic](i, name, a, b, x, y))
     return tuple(rows)

@@ -66,10 +66,13 @@ On a configured Spark with an active journal, private work and chat context, ins
 install -Dm600 services/francis-nightly.service ~/.config/systemd/user/francis-nightly.service
 install -Dm600 services/francis-nightly.timer ~/.config/systemd/user/francis-nightly.timer
 systemctl --user daemon-reload
-systemctl --user enable --now francis-nightly.timer
+systemctl --user enable francis-nightly.timer
+systemctl --user restart francis-nightly.timer
 ```
 
-Use `/life learning on` in Reply to [enable nightly practice](self-direction.md#nightly-practice). The first report is due the following morning. Keep the Spark awake and signed in with Francis running in Auto. The timer checks every ten minutes. A check outside an eligible window does no inference. Use `/life learning off` to pause this routine or `systemctl --user disable --now francis-nightly.timer` to remove its schedule.
+Use `/life learning on` in Reply to [enable nightly practice](self-direction.md#nightly-practice). The first report is due the following morning. Keep the Spark awake and signed in with Francis running in Auto. The timer checks every two minutes. A check outside an eligible window does no inference. Use `/life learning off` to pause this routine or `systemctl --user disable --now francis-nightly.timer` to remove its schedule.
+
+For [ongoing practice and DGX checks](self-direction.md#ongoing-practice-and-system-checks), use `/life learning always` after enabling nightly learning. Ask **“What are you learning right now?”** or **“How is the DGX doing?”** The map shows the recorded sample separately from a running call. Use `/life learning nights` for scheduled lessons alone. The learning controls and private measurements stay local.
 
 ### One day of capability practice
 

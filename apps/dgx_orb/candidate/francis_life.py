@@ -18,7 +18,14 @@ from francis_warm import STOP
 
 _ERRORS = (*state._ERRORS, pm.PrivateUnavailable)
 _COMMAND = re.compile(
-    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|forget|time|work(?: on| off)?|archive|learning(?: forget| on| off)?))?[.!?]?",
+    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|time|forget|system|work(?: on| off)?|archive|learning(?: forget| on| off| always| nights)?))?[.!?]?",
+    re.I,
+)
+_SYSTEM = re.compile(
+    r"(?:how(?:'s| is) (?:the |my |your )?(?:dgx(?: spark)?|spark)(?: doing| running)?"
+    r"|what (?:can|could|would|did) you improve (?:on|in|about) (?:the |my |your )?(?:dgx(?: spark)?|spark|systems?)"
+    r"|(?:did you find|have you found|do you see) anything to (?:fix|improve)(?: (?:on|in) (?:the |my |your )?(?:dgx(?: spark)?|spark|systems?))?"
+    r"|(?:show me|what are) (?:your |the )?(?:dgx|system) (?:checks|review|findings))[.!?]?",
     re.I,
 )
 _ASK = re.compile(
@@ -33,7 +40,7 @@ _HELP = (
     "of new evidence, /life pause or /life resume for background work, and /life forget to clear my proposals. "
     "Use /life work on for ATOM public reads, local evidence checks and private files, /life work off to stop those "
     "actions and /life work to see results. Use /life learning for verified lessons and preload timing. "
-    "Use /life learning on or /life learning off for nightly practice and /life archive to verify the latest encrypted copy."
+    "Use /life learning always for ongoing practice, /life learning nights for scheduled lessons only, /life learning off to pause, /life system for DGX checks and /life archive to verify the latest encrypted copy."
 )
 _ROLE = (
     "You are Francis, a local AI assistant in an Orb. Stay strictly within the supplied record. "
@@ -221,11 +228,21 @@ def lessons(body=None):
 
 def grounding(body):
     rows = lessons(body)
-    return (
+    previous = (
         ("\nEarlier verified work, historical only. Recheck before claiming any current status. " + " ".join(rows))
         if rows
         else ""
     )
+    if isinstance(body, str) and re.search(
+        r"\b(?:dgx|my spark|your system performance|your system checks)\b", body, re.I
+    ):
+        import francis_improvement
+
+        previous += (
+            "\nLast local review. Distinguish measured facts from proposed tests. Never infer a repair or a cause.\n"
+            + francis_improvement.summary()
+        )
+    return previous
 
 
 def _update(row, item):
@@ -423,7 +440,10 @@ def step():
 
 def is_command(text):
     return isinstance(text, str) and bool(
-        re.match(r"^/(?:life|journal)(?:\s|$)", text, re.I) or _COMMAND.fullmatch(text) or _ASK.fullmatch(text)
+        re.match(r"^/(?:life|journal)(?:\s|$)", text, re.I)
+        or _COMMAND.fullmatch(text)
+        or _ASK.fullmatch(text)
+        or _SYSTEM.fullmatch(text)
     )
 
 
@@ -465,7 +485,7 @@ def handle(text):
     if not is_command(text):
         return None
     request = _COMMAND.fullmatch(text)
-    if not request and not _ASK.fullmatch(text):
+    if not request and not _ASK.fullmatch(text) and not _SYSTEM.fullmatch(text):
         return _HELP
     command = request[1].lower() if request and request[1] else "show"
     try:
@@ -473,11 +493,24 @@ def handle(text):
             return _HELP
         if command == "archive":
             return work.archive.summary()
+        if command == "system" or _SYSTEM.fullmatch(text):
+            import francis_improvement
+
+            return francis_improvement.summary()
         if command.startswith("learning") or "learn" in text.lower():
+            if command in ("learning always", "learning nights"):
+                always = command == "learning always"
+                if not nightly.set_continuous(always):
+                    return "Enable practice with /life learning on first."
+                return (
+                    "I’ll check my systems and practice between chats while the Orb is running."
+                    if always
+                    else "I stopped ongoing checks and practice. Scheduled lessons remain enabled."
+                )
             if command in ("learning on", "learning off"):
                 nightly.configure(command == "learning on")
                 if command == "learning off":
-                    return "I paused nightly learning and its morning reports. I kept the verified results."
+                    return "I paused nightly learning, ongoing practice and system checks. I kept the verified results."
                 return "Nightly practice is enabled for the next day. It needs the local timer, private work and Auto mode."
             if command == "learning forget":
                 removed = nightly.forget()

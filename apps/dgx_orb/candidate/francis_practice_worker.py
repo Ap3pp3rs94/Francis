@@ -40,6 +40,15 @@ def due(data, now):
         return None
     morning = datetime.combine(date.fromisoformat(data["day"]), local_time())
     minutes = (now - morning).total_seconds() / 60
+    if "cycle" in data:
+        if minutes < 0:
+            return None
+        order = lesson.ENGINES[:: -1 if int(minutes // 2) % 2 else 1]
+        for engine in order:
+            count = len(data["scores"][engine])
+            if count < len(lesson.STEPS) and pm._available() >= pm.MIN_MIB[engine] + 16384:
+                return engine, lesson.STEPS[count]
+        return None
     recurring = "topic" in data
     if recurring and not 0 <= minutes < 1440:
         return None
@@ -107,10 +116,20 @@ def _current(data, task, *, running=False):
         or not _allowed(silent=recurring and task != "report")
     ):
         return False
-    stored = nightly.daytime() if data.get("reason") == "daytime" else nightly.current() if recurring else lesson.read()
+    stored = (
+        nightly.continuous()
+        if "cycle" in data
+        else nightly.daytime()
+        if data.get("reason") == "daytime"
+        else nightly.current()
+        if recurring
+        else lesson.read()
+    )
     if stored != data or not _free():
         return False
-    # Once admitted, the worker keeps its slot across a ten-minute timer boundary.
+    if running and "cycle" in data:
+        return pm._available() >= 8192
+    # Once admitted, a worker can finish across a timer boundary.
     pending = due(data, datetime.now())
     if task == "report":
         return pending == task
@@ -128,7 +147,7 @@ def _test(model, engine, step, rows, deadline, run=None):
     key = lesson.winner(rows, prior_key) if step == "transfer" else step
     bank, tactics = CASES, lesson.TACTICS
     if run and "topic" in run:
-        bank = nightly.drills.cases(run["topic"], run["day"])
+        bank = nightly.drills.cases(run["topic"], run["day"], cycle=run.get("cycle"))
         tactics = nightly.drills.TACTICS[run["topic"]]
         if step in ("base", "check"):
             key = prior_key
@@ -181,8 +200,16 @@ def _test(model, engine, step, rows, deadline, run=None):
     return "".join(bits)
 
 
-def _batch(engine, step, *, recurring=False, daytime=False):
-    data = nightly.daytime() if daytime else nightly.current() if recurring else lesson.read()
+def _batch(engine, step, *, recurring=False, daytime=False, ongoing=False):
+    data = (
+        nightly.continuous()
+        if ongoing
+        else nightly.daytime()
+        if daytime
+        else nightly.current()
+        if recurring
+        else lesson.read()
+    )
     if not data or not _current(data, (engine, step)):
         return 1
     deadline = time.monotonic() + _LIMIT
@@ -190,7 +217,7 @@ def _batch(engine, step, *, recurring=False, daytime=False):
     try:
         activity.emit("model", "preparing", engine=engine)
         with (
-            capabilities.running("local.daytime" if daytime else "local.nightly"),
+            capabilities.running("local.continuous" if ongoing else "local.daytime" if daytime else "local.nightly"),
             capabilities.running("lesson.study." + data.get("topic", "correction")),
             pm.PrivateModel(engine, deadline) as model,
         ):
@@ -208,6 +235,8 @@ def _supervise(data, task):
     action = "--night-batch" if "topic" in data else "--batch"
     if data.get("reason") == "daytime":
         action = "--day-batch"
+    if "cycle" in data:
+        action = "--ongoing-batch"
     cmd = [python, "-IB", "-c", pm._LAUNCH, str(os.getpid()), python, "-IB", str(_HERE), action, *task]
     deadline = time.monotonic() + _LIMIT
     with subprocess.Popen(
@@ -261,8 +290,59 @@ def _post(data):
     return True
 
 
-def tick(*, recurring=False, daytime=False):
-    if daytime:
+def _idle():
+    return watcher._available(time.monotonic()) and _free()
+
+
+def _deliver(message):
+    if not _enabled(need_auto=False) or not _allowed() or not _idle():
+        return False
+    chat = state.sources.CHAT
+    inbox = OrbMessages(chat.parent.parent)
+    if inbox.file != chat:
+        return False
+    with inbox._transaction() as db:
+        if (
+            db.execute(_BUSY, (time.time(),)).fetchone()
+            or not _allowed()
+            or not _enabled(need_auto=False)
+            or not watcher._available(time.monotonic())
+        ):
+            return False
+        if not db.execute(
+            "SELECT 1 FROM message WHERE author='Francis' AND reply_to IS NULL AND body=?", (message,)
+        ).fetchone():
+            with capabilities.running("local.post_report"):
+                inbox._append(db, "Francis", message)
+    return True
+
+
+def _share_gain():
+    if not _allowed():
+        return
+    fd = state.lock("practice.lock", create=False)
+    try:
+        book = nightly.read()
+        if not nightly._always(book):
+            return
+        for run in reversed(book.get("cycles", [])):
+            if run["posted"] or not nightly.complete(run):
+                continue
+            if any(nightly._gain(run, engine) for engine in lesson.ENGINES):
+                if _deliver(nightly.continuous_result(run)):
+                    run["posted"] = True
+                    nightly._save(book)
+                return
+    finally:
+        os.close(fd)
+
+
+def tick(*, recurring=False, daytime=False, ongoing=False):
+    if ongoing:
+        if not _enabled() or not _allowed(silent=True) or not _idle():
+            return False
+        data = nightly.begin_continuous(datetime.now().date())
+    elif daytime:
         data = nightly.daytime()
     elif recurring:
         book = nightly.read()
@@ -291,8 +371,21 @@ def tick(*, recurring=False, daytime=False):
     if not _current(data, task):
         return False
     if task != "report":
+        started = time.monotonic()
         bits = _supervise(data, task)
         if bits is None:
+            if ongoing:
+                try:
+                    import francis_improvement
+
+                    fd = state.lock("practice.lock", create=False)
+                    try:
+                        if _current(data, task):
+                            francis_improvement.round_time(None)
+                    finally:
+                        os.close(fd)
+                except _ERRORS:
+                    pass
             return False
     fd = state.lock("practice.lock", create=False)
     try:
@@ -304,13 +397,50 @@ def tick(*, recurring=False, daytime=False):
         else:
             engine, step = task
             data["scores"][engine][step] = bits
-        if recurring or daytime:
+        if recurring or daytime or ongoing:
             nightly.save_run(data)
+            if ongoing:
+                try:
+                    import francis_improvement
+
+                    francis_improvement.round_time(time.monotonic() - started)
+                except _ERRORS:
+                    pass
         else:
             lesson._save(data)
         return True
     finally:
         os.close(fd)
+
+
+def scheduled():
+    """Use one timer and one inference slot. Dated work gets first choice."""
+    book = nightly.read()
+    if not nightly._always(book):
+        if not tick(recurring=True):
+            tick(daytime=True)
+        return
+    if not _enabled(need_auto=False) or not _allowed(silent=True) or not _free():
+        return
+    defer = False
+    try:
+        import francis_improvement as improve
+
+        defer = improve.review(_deliver)
+    except _ERRORS:
+        pass
+    now = datetime.now()
+    if book["first"] <= now.date().isoformat():
+        night = nightly.current()
+        if not night or night["day"] < now.date().isoformat() or due(night, now):
+            tick(recurring=True)
+            return
+    if due(nightly.daytime(), now):
+        tick(daytime=True)
+        return
+    _share_gain()
+    if not defer:
+        tick(ongoing=True)
 
 
 def main(args):
@@ -319,10 +449,10 @@ def main(args):
     elif args == ["--tick"]:
         tick()
     elif args == ["--nightly"]:
-        # Finish a due morning delivery first. The same timer remains the
-        # only scheduler, and never starts two batches on the same tick.
-        if not tick(recurring=True):
-            tick(daytime=True)
+        scheduled()
+    elif args == ["--continuous"]:
+        if not nightly.set_continuous(True):
+            return 1
     elif len(args) == 2 and args[0] == "--daytime":
         now = datetime.now()
         if not 7 <= now.hour < 17 or args[1] != now.date().isoformat():
@@ -332,11 +462,16 @@ def main(args):
         nightly.configure(True)
     elif (
         len(args) == 3
-        and args[0] in ("--batch", "--night-batch", "--day-batch")
+        and args[0] in ("--batch", "--night-batch", "--day-batch", "--ongoing-batch")
         and args[1] in lesson.ENGINES
         and args[2] in lesson.STEPS
     ):
-        return _batch(*args[1:], recurring=args[0] == "--night-batch", daytime=args[0] == "--day-batch")
+        return _batch(
+            *args[1:],
+            recurring=args[0] == "--night-batch",
+            daytime=args[0] == "--day-batch",
+            ongoing=args[0] == "--ongoing-batch",
+        )
     else:
         return 2
     return 0

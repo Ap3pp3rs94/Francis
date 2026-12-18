@@ -50,6 +50,10 @@ class TestPrivate(unittest.TestCase):
         self.root = Path(temp.name)
         self.patch("_RUN", self.root)
         self.patch("_HERMES", self.root)
+        # The engine path is resolved at import, before _HERMES is patched.
+        engine = self.root / "llama-server"
+        engine.touch(mode=0o600)
+        self.patch("_ENGINE", engine)
         self.patch("_SIZES", {k: (1,) * len(v) for k, v in pm._SIZES.items()})
         folder = self.root / "models"
         folder.mkdir()
@@ -188,6 +192,8 @@ class TestPrivate(unittest.TestCase):
                 pm._spawn(key, pm._model_path(key), sock)
                 args = launch.call_args.args[0]
                 env = launch.call_args.kwargs["env"]
+                self.assertEqual(args[5], str(self.root / "llama-server"))
+                self.assertEqual(env["LD_LIBRARY_PATH"], str(self.root))
                 self.assertIn("--offline", args)
                 self.assertIn("--no-mmproj", args)
                 self.assertIn("--no-webui", args)
@@ -199,6 +205,13 @@ class TestPrivate(unittest.TestCase):
         # Unrelated parent prevents exec, even if the requested file would exit 0.
         run = subprocess.run(["/usr/bin/python3", "-IB", "-c", pm._LAUNCH, "0", "/usr/bin/true"])
         self.assertNotEqual(run.returncode, 0)
+
+    def test_launch_rejects_group_writable_engine_before_starting(self):
+        (self.root / "llama-server").chmod(0o620)
+        with patch.object(pm.subprocess, "Popen") as launch:
+            with self.assertRaises(pm.PrivateUnavailable):
+                REAL_SPAWN("qwen", pm._model_path("qwen"), self.root / "model.sock")
+            launch.assert_not_called()
 
 
 REAL_SPAWN = pm._spawn
