@@ -1,6 +1,6 @@
 """Private practice. Each timer tick runs at most one six-case batch."""
 
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, nullcontext
 from datetime import date, datetime, time as local_time
 import json
 import os
@@ -152,7 +152,14 @@ def _current(data, task, *, running=False):
     )
 
 
-def _test(model, engine, step, rows, deadline, run=None):
+def _mark(run, engine, step, phase):
+    """Publish only the worker's current operation, never a prompt, answer or score."""
+    mode = "continuous" if "cycle" in run else "daytime" if run.get("reason") == "daytime" else "nightly"
+    topic = run.get("topic", "correction")
+    return capabilities.running(f"lesson.run.{mode}.{topic}.{engine}.{step}.{phase}")
+
+
+def _test(model, engine, step, rows, deadline, run=None, *, report=False):
     import francis_bolt_chat as chat
 
     bank = CASES
@@ -164,7 +171,7 @@ def _test(model, engine, step, rows, deadline, run=None):
         instruction = lesson.TACTICS.get(key, "")
     cases = bank[6:] if step in ("check", "transfer") else bank[:6]
     bits = []
-    for case in cases:
+    for index, case in enumerate(cases, 1):
         # Exercise the same transparent switch boundary as Reply without changing the user's model.
         prior = "bolt" if engine == "qwen" else "qwen"
         turns = [(f"/model {prior}", "Model selected."), *case.history, (f"/model {engine}", "Model selected.")]
@@ -186,14 +193,15 @@ def _test(model, engine, step, rows, deadline, run=None):
         remaining = deadline - time.monotonic()
         if remaining < 1:
             raise ValueError
-        reply = model.generate(
-            messages,
-            max_tokens=96,
-            temperature=0,
-            seed=42,
-            timeout=min(25, remaining),
-            response_format={"type": "json_object", "schema": _SCHEMA},
-        )
+        with _mark(run, engine, step, f"case{index}") if report else nullcontext():
+            reply = model.generate(
+                messages,
+                max_tokens=96,
+                temperature=0,
+                seed=42,
+                timeout=min(25, remaining),
+                response_format={"type": "json_object", "schema": _SCHEMA},
+            )
         (row,) = reply["choices"]
         message = row["message"]
         if (
@@ -227,7 +235,9 @@ def _batch(engine, step, *, recurring=False, daytime=False, ongoing=False):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     with ExitStack() as stack:
         try:
-            model = stack.enter_context(pm.PrivateModel(engine, deadline))
+            model = stack.enter_context(
+                pm.PrivateModel(engine, deadline, loading=lambda: _mark(data, engine, step, "loading"))
+            )
         except pm.PrivateUnavailable as exc:
             # The Reply pool can own the nonblocking lease after a turn ends.
             if isinstance(exc.__context__, BlockingIOError) or str(exc) == "Another local Reply model is in use.":
@@ -242,7 +252,7 @@ def _batch(engine, step, *, recurring=False, daytime=False, ongoing=False):
         ):
             activity.emit("model", _PHASE[step], engine=engine)
             model.reuse_prefix = True
-            bits = _test(model, engine, step, data["scores"][engine], deadline, data)
+            bits = _test(model, engine, step, data["scores"][engine], deadline, data, report=True)
     print(bits, end="", flush=True)
     return 0
 
@@ -393,10 +403,11 @@ def tick(*, recurring=False, daytime=False, ongoing=False):
     stamp = _chat_stamp()
     if stamp is None:
         return False
-    for _ in range(watcher.QUIET):
-        if _chat_stamp() != stamp or not _current(data, task):
-            return False
-        time.sleep(1)
+    with _mark(data, *task, "waiting") if watcher.QUIET and task != "report" else nullcontext():
+        for _ in range(watcher.QUIET):
+            if _chat_stamp() != stamp or not _current(data, task):
+                return False
+            time.sleep(1)
     if _chat_stamp() != stamp or not _current(data, task):
         return False
     if task != "report":

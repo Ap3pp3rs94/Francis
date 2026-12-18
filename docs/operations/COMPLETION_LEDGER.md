@@ -130,6 +130,30 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 19:29Z - Follow active work on the map and compact Orb
+
+Roadmap area:
+P1_INTERFACE, P8_MEMORY and P9_OBSERVABILITY on the DGX Orb
+
+The [live map](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)
+traces current paths while the camera is still. The compact Orb carries
+the motion on its rim. Practice reports waiting, model preparation and
+the current exercise through process-bound signals. Reply takes priority.
+The strip, practice point and inspector use the same reading. The signals
+exclude prompts, responses and scores.
+
+Both Orb builds passed 725 checks across 82 suites and four scenario dry
+runs each. Checks covered interrupted generation, model contention, stale
+readings, reduced motion and paused redraws. The running Orb loaded the
+new renderer. A separate instance of that renderer observed the live
+worker wait, load, move through all six exercises and clear its paths.
+
+Remaining truthful gap:
+
+Steps shorter than a refresh can pass between samples. A moving light
+indicates an open operation. Its speed and position do not measure model
+progress, throughput or neuron activity.
+
 ### 2026-12-18 17:40Z - Reliable handoff for practice suggestions
 
 Roadmap area:

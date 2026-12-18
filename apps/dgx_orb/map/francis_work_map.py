@@ -215,7 +215,8 @@ class Feed(panel.Feed):
             c.set_line_width(1)
             ui.line(c, (x + 94.5, y + 9), (x + 94.5, y + 27))
             trailing = 78 if width >= 380 and note else 10
-            if width >= 465:
+            # Keep room for the operation and live case number at laptop widths.
+            if width >= 465 and (not caption or width >= 650):
                 active = {r["lane"] for r in rows}
                 for i, lane in enumerate(TABS):
                     graph.glyph(

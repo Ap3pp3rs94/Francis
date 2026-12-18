@@ -13,7 +13,11 @@ Start in Reply with **“What are you trying to accomplish?”** Francis can cho
 
 ## Live activity on the map
 
-Select a practice topic under **Life journal** to see the reason, the methods compared on fresh examples and the decision for each model. A dotted connection shows a topic without an adopted result. A solid connection can mark an earlier adoption, current work or your selection. A live link to **Nightly practice** or **Local inference** requires matching activity from the worker. A light travels once when a step changes and settles while it runs. The compact Orb follows the same transitions.
+Watch for a moving mint light on the connection Francis is using. It follows the path while the operation is open, even when you pause map rotation. Close the map and the light moves along the same part of the compact Orb’s rim. The motion stops when the activity ends or its reading expires. With reduced motion enabled, the live labels and steady marks still update.
+
+During practice the strip shows **WAIT** while Francis checks that Reply is idle. It names the model as it starts up, then shows the topic, method and current exercise. **Case 3/6** means Francis is generating the answer to the third of six exercises. The light’s position conveys no percentage. Reply takes priority when you start a conversation. The **Working now** panel counts active paths. Several paths can belong to one task.
+
+Select a practice topic under **Life journal** to see the reason, the methods compared on fresh examples and the decision for each model. A dotted connection shows a topic without an adopted result. A solid connection can mark an earlier adoption, current work or your selection. A live link to **Nightly practice** or **Local inference** requires matching activity from the worker.
 
 Francis shows a possible lesson before he commits to one. He also shows the purpose of a review and its next candidate when the evidence is available. Refuted proposals, missed forecasts and conflicting access reports take priority over routine checks. A candidate can change or disappear as its evidence changes.
 
@@ -42,7 +46,7 @@ When you focus the conversation beside the Orb, a blue speech bubble appears. Wh
 
 With **Include context when I send a message** enabled, ordinary conversation can use the selected map category and active work. Try selecting **Prediction** and asking **“How does this one work?”** Switch to **Business** and ask **“And this one?”** The local model gets a fresh reading for each turn. The setting stays off by default. Tool requests and special commands keep their separate routes.
 
-A **brief flash** marks a new step on its branch. Steady green means work is in progress. The compact Orb shows a small light per active lane. A new live Hermes turn or running task can also brighten its own point on the open map. Routine refreshes and unchanged heartbeats do not retrigger flashes. Ask **“What’s firing?”** for a description of current work. These signals come from application events. Individual model neurons are outside the scope of this display.
+A **brief flash** marks a new step on its branch. The moving light continues while the path is active. The compact Orb shows a small light per active lane. A new live Hermes turn or running task can also brighten its own point on the open map. Routine refreshes and unchanged heartbeats do not retrigger flashes. Ask **“What’s firing?”** for a description of current work. These signals come from application events. Individual model neurons are outside the scope of this display.
 
 The links show how activities are grouped. They do not imply that one caused another. The active Reply has a colored time bar and up to 12 timed steps. It clears when the turn ends. **Quiet** means no active work was reported. A stale display clears old signals while it waits for a fresh sample.
 

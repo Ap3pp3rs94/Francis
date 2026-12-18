@@ -1,5 +1,8 @@
 """Practice threads on the Life journal moon. Only current calls get live edges."""
 
+from dataclasses import dataclass
+import re
+
 import francis_growth as growth
 import francis_live_panel as panel
 import francis_overview as overview
@@ -9,6 +12,57 @@ import francis_synapses as synapses
 PREFIX, RESULT, GOAL = CHAIN = (overview.LESSON, overview.RESULT, overview.GOAL)
 ACTIVE = "cap-@local."
 AIM = (1.0, 0.88, 0.62)
+_RUN = re.compile(
+    r"lesson\.run\.(continuous|nightly|daytime)\.([a-z]+)\.(qwen|bolt)\.([a-z]+)\.(waiting|loading|case[1-6])"
+)
+_STEPS = {
+    "base": "Baseline",
+    "scope": "First alternative",
+    "source": "Second alternative",
+    "check": "Fresh baseline",
+    "transfer": "Fresh comparison",
+}
+
+
+@dataclass(frozen=True)
+class Step:
+    mode: str
+    topic: str
+    engine: str
+    step: str
+    phase: str
+
+    @property
+    def detail(self):
+        if self.phase == "waiting":
+            return self.engine.title() + " · Waiting for Reply to stay idle"
+        if self.phase == "loading":
+            return "Preparing " + self.engine.title() + " · " + _STEPS[self.step]
+        return f"{self.engine.title()} · {_STEPS[self.step]} · Case {self.phase[-1]}/6"
+
+    @property
+    def caption(self):
+        title = growth.TITLES[self.topic]
+        if self.phase == "waiting":
+            return "WAIT", "Waiting for idle · " + title, self.engine.title()
+        if self.phase == "loading":
+            return "LIVE", "Preparing " + self.engine.title() + " · " + title, ""
+        return "LIVE", f"{self.engine.title()} · {title} · {_STEPS[self.step]}", f"Case {self.phase[-1]}/6"
+
+
+def live_step(keys):
+    """Only show an unambiguous, process-bound worker marker from this sample."""
+    markers = [key for key in keys if key.startswith("lesson.run.")]
+    if len(markers) != 1 or not (match := _RUN.fullmatch(markers[0])):
+        return None
+    step = Step(*match.groups())
+    if step.topic not in growth.TITLES or step.step not in _STEPS:
+        return None
+    if step.mode == "daytime" and step.topic != "capability":
+        return None
+    if step.phase.startswith("case") and not {"lesson.study." + step.topic, "local." + step.mode}.issubset(keys):
+        return None
+    return step
 
 
 def topic(key):
@@ -98,10 +152,13 @@ def lines(outlook, name, key=None):
     return tuple(result)
 
 
-def active(outlook, keys):
+def active(outlook, keys, step=None):
     edges = []
     cycle = outlook.continuous
-    if cycle and cycle.active(keys):
+    if step and step.phase != "waiting":
+        source = overview.JOURNAL if step.phase == "loading" else ACTIVE + step.mode
+        edges.append(overview.Edge(source, PREFIX + step.topic, growth.TITLES[step.topic], step.detail, "practice"))
+    elif cycle and cycle.active(keys):
         edges.append(
             overview.Edge(
                 ACTIVE + "continuous", PREFIX + cycle.topic, growth.TITLES[cycle.topic], cycle.progress, "practice"
@@ -110,9 +167,14 @@ def active(outlook, keys):
     for name in outlook.topics:
         title = growth.TITLES[name]
         node = PREFIX + name
-        if "lesson.study." + name in keys and "local.nightly" in keys:
+        if not step and "lesson.study." + name in keys and "local.nightly" in keys:
             edges.append(overview.Edge(ACTIVE + "nightly", node, title, "Testing a method", "practice"))
-        if name == "capability" and outlook.daytime and {"lesson.study.capability", "local.daytime"}.issubset(keys):
+        if (
+            not step
+            and name == "capability"
+            and outlook.daytime
+            and {"lesson.study.capability", "local.daytime"}.issubset(keys)
+        ):
             edges.append(overview.Edge(ACTIVE + "daytime", node, title, outlook.daytime.progress, "practice"))
         if "lesson.apply." + name in keys and "local.inference" in keys:
             edges.append(overview.Edge(node, ACTIVE + "inference", title, "Using a tested method", "practice"))
@@ -165,17 +227,17 @@ def _branch(c, goal, points, busy, chosen):
                 graph._light(c, pos, overview.SEA if busy else overview.MOON, 10, 0.9, False, 1.35)
 
 
-def _labels(c, ui, w, h, points, barriers, goals, selected, live):
+def _labels(c, ui, w, h, points, barriers, goals, selected, live, step):
     """Give at most two branches a caption, with the rest available in the inspector."""
     chosen = topic(selected)
     ranked = sorted(goals, key=lambda g: (g.topic != chosen, g.topic not in live, -g.cycle))
-    shown = {}
+    shown = {PREFIX + name: None for name in sorted(live) if PREFIX + name in points}
     for goal in ranked:
+        if (live and goal.topic != chosen) or len(shown) >= 2:
+            continue
         key = selected if selected == RESULT + goal.topic else GOAL + goal.topic
         if key in points:
             shown[key] = goal
-        if len(shown) == 2:
-            break
     blocked = [(0, 0, w, 120), (0, h - 82, w, h), *barriers]
     for key, (x, y) in points.items():
         if key not in shown:
@@ -187,9 +249,17 @@ def _labels(c, ui, w, h, points, barriers, goals, selected, live):
         x, y, width, height = box
         goal = shown[key]
         result = key.startswith(RESULT)
-        tone = overview.SKY if result else overview.MOON if goal.phase == "resolved" else AIM
-        if goal.topic in live:
+        if goal:
+            tone = overview.SKY if result else overview.MOON if goal.phase == "resolved" else AIM
+            header = "Baseline · " + _baseline(goal)
+            label = growth.TITLES[goal.topic] if result else goal.title
+        else:
             tone = overview.SEA
+            label = growth.TITLES[topic(key)]
+            header = "LIVE"
+            if step and step.topic == topic(key) and step.phase != "waiting":
+                part = "Preparing" if step.phase == "loading" else "Case " + step.phase[-1] + "/6"
+                header += " · " + step.engine.title() + " · " + part
         work.graph._line(c, points[key], (x + width / 2, y + height / 2), tone, 1.1, 0.76)
         ui.rect(c, box, 10)
         c.set_source_rgba(*work.graph.INK, 0.96)
@@ -197,12 +267,12 @@ def _labels(c, ui, w, h, points, barriers, goals, selected, live):
         c.set_source_rgba(*tone, 0.68)
         c.set_line_width(1)
         c.stroke()
-        ui.label(c, x + 10, y + 17, "Baseline · " + _baseline(goal), 10.5, tone, True, limit=width - 18)
+        ui.label(c, x + 10, y + 17, header, 10.5, tone, True, limit=width - 18)
         ui.label(
             c,
             x + 10,
             y + 34,
-            growth.TITLES[goal.topic] if result else goal.title,
+            label,
             11.5,
             ui.MIST,
             True,
@@ -211,7 +281,7 @@ def _labels(c, ui, w, h, points, barriers, goals, selected, live):
     return tuple((x, y, x + width, y + height) for x, y, width, height in boxes.values())
 
 
-def draw(c, w, h, frame, shift, selected, outlook, edges, ui=None, barriers=()):
+def draw(c, w, h, frame, shift, selected, outlook, edges, ui=None, barriers=(), step=None):
     anchor = synapses._point(frame, overview.JOURNAL, shift, w, h)
     if not outlook.topics:
         return ()
@@ -262,8 +332,8 @@ def draw(c, w, h, frame, shift, selected, outlook, edges, ui=None, barriers=()):
             work.graph._light(c, pos, color, 8 if bold else 6, 0.94, False, 1.8 if bold else 1.2)
             if name == outlook.topic and not busy:
                 work.graph._light(c, pos, overview.MOON, 2.6, 1)
-        if ui and outlook.goals and not frame.get("cap_focus"):
-            return _labels(c, ui, w, h, points, barriers, outlook.goals, selected, live)
+        if ui and (outlook.goals or live) and (live or not frame.get("cap_focus")):
+            return _labels(c, ui, w, h, points, barriers, outlook.goals, selected, live, step)
         return ()
     finally:
         c.restore()
@@ -274,7 +344,12 @@ def idle(c, ui, box, current):
     x, y, w, h = box
     view = current.outlook
     latest = view.history[0] if view.history else None
-    if cycle := view.continuous:
+    if current.step and current.step.phase == "waiting":
+        label = "Waiting for idle"
+        title = growth.TITLES[current.step.topic]
+        note = "Reply takes priority"
+        detail = current.step.engine.title() + " · " + _STEPS[current.step.step]
+    elif cycle := view.continuous:
         label = cycle.progress
         title = growth.TITLES[cycle.topic]
         note = "Open the lesson for round details"

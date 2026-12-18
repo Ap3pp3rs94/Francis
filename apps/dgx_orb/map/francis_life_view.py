@@ -116,6 +116,7 @@ class Snapshot:
     purpose: str = ""
     next_aim: str = ""
     next_subject: str = ""
+    step: lessons.Step | None = None
 
     @property
     def active(self):
@@ -399,14 +400,19 @@ class Feed(synapses.Feed):
         if seen is None or not 0 <= now - seen <= 1:
             keys = ()
         calls = capview.active(registry, keys, rows, current)
-        return (*calls, *lessons.active(current.outlook, keys)) if current else calls
+        if not current:
+            return calls
+        practice = lessons.active(current.outlook, keys, current.step if keys else None)
+        return (*practice, *calls)
 
-    def _paths(self, now):
-        current, _ = self._reading()
+    def _paths(self, now, reading=None):
+        current, _ = reading or self._reading()
         rows, _, stale = self._current()
         active, new, late = overview.reading(self.connections, rows, current, now)
         edges = self._cap_edges(now, rows, current)
-        return ((*edges, *active), new, late), stale, current
+        # A foreground turn always leads, even as a practice batch yields.
+        paths = sorted((*edges, *active), key=lambda edge: work.lanes.KEYS["reply"] not in (edge.a, edge.b))
+        return (tuple(paths), new, late), stale, current
 
     def compact(self, c, width, height):
         super().compact(c, width, height)
@@ -433,6 +439,8 @@ class Feed(synapses.Feed):
         started = time.monotonic()
         calls = capview.calls.read()
         current = _read()
+        if current and (step := lessons.live_step(calls)):
+            current = replace(current, step=step)
         with self._publish:
             stamp, previous, onset = self._life
             if stamp is not None and started < stamp:
@@ -454,6 +462,8 @@ class Feed(synapses.Feed):
         now = time.monotonic()
         if stamp is None or not 0 <= now - stamp <= work.strip.STALE:
             return None, 0
+        if current and current.step and now - stamp > 1:
+            current = replace(current, step=None)
         power = 1 - (now - onset) / 0.65 if onset is not None else 0
         return current, max(0, min(1, power))
 
@@ -494,6 +504,8 @@ class Feed(synapses.Feed):
                 active = True
         if lane is None and (current := self._reading()[0]):
             items = view.items if active or not current.active else ()
+            if current.step and current.step.phase == "waiting" and not active:
+                items = (panel.Line("headline", current.step.detail),)
             if current.purpose:
                 items = (
                     *items,
@@ -502,20 +514,38 @@ class Feed(synapses.Feed):
                 )
             view = replace(view, items=(*items, *current.summary))
             active = active or current.active
+        if lane == "model" and (current := self._reading()[0]) and current.step:
+            step = current.step
+            active = step.phase != "waiting"
+            items = (
+                panel.Line("headline", growth.TITLES[step.topic]),
+                panel.Line("body", step.detail, "", "MINT" if active else "SILVER"),
+            )
+            view = replace(view, items=items)
         return view, active
 
     def _life_content(self, key=KEY):
         current, _ = self._reading()
         if not current:
             return (panel.Line("headline", "Journal unavailable"),), False
-        if key != KEY:
-            if topic := lessons.topic(key):
-                return lessons.lines(current.outlook, topic, key), False
+        if key != KEY and not lessons.topic(key):
             for ident, title, _, lines, _ in current.briefs:
                 if key == ident:
                     return (panel.Line("headline", title), *lines), False
             return (panel.Line("headline", "Brief no longer verified"),), False
-        return current.items, current.active
+        topic = lessons.topic(key)
+        items = lessons.lines(current.outlook, topic, key) if topic else current.items
+        step = current.step
+        if step and (not topic or step.topic == topic):
+            running = step.phase != "waiting"
+            head = panel.Line("section", "LIVE PRACTICE" if running else "WAITING", "", "MINT" if running else "CYAN")
+            return (
+                head,
+                panel.Line("headline", growth.TITLES[step.topic]),
+                panel.Line("body", step.detail),
+                *items,
+            ), running
+        return items, current.active if not topic else False
 
     def _content(self):
         return (
@@ -551,28 +581,38 @@ class Feed(synapses.Feed):
         return super()._repaint()
 
     def present(self, c, w, h, frame, shift, selected, ui, node):
-        current, power = self._reading()
-        active = current and current.active
-        factory = node
-        if active:
-            # The selected activity hub also has its own status caption.
-            # All six work lanes keep their actual captions and colors.
-            def factory(key, parent, title, detail, kind):
-                if key == work.KEY and detail == "No active work":
-                    detail = current.source + " · " + current.caption
-                return node(key, parent, title, detail, kind)
-
         now = time.monotonic()
-        self._shown = (w, h, *self._paths(now))
+        reading = self._reading()
+        current, power = reading
+        self._shown = (w, h, *self._paths(now, reading))
         paths, stale = self._shown[2:4]
+        active = current and current.active
+        step = current and current.step
+
+        def factory(key, parent, title, detail, kind):
+            if active and key == work.KEY and detail == "No active work":
+                detail = current.source + " · " + current.caption
+            if step and step.phase.startswith("case") and key == work.lanes.KEYS["model"] and kind == "live":
+                detail = step.engine.title() + " · Case " + step.phase[-1] + "/6"
+            return node(key, parent, title, detail, kind)
+
         caps = tuple(edge for edge in paths[0] if edge.kind == "capability")
         self.capability_caption = capview.caption(caps, frame.get("cap_focus") and not paths[0] and not stale)
-        if practice := next((e for e in paths[0] if e.kind == "practice"), None):
+        if paths[0] and work.lanes.KEYS["reply"] in (paths[0][0].a, paths[0][0].b):
+            lead = paths[0][0]
+            label = lead.title + " · " + lead.detail.removeprefix("Local · ")
+            self.capability_caption = "LIVE", label, ""
+        elif current and current.step and (current.step.phase != "waiting" or not paths[0]):
+            self.capability_caption = current.step.caption
+        elif practice := next((e for e in paths[0] if e.kind == "practice"), None):
             self.capability_caption = (
                 "LIVE",
                 ("Practicing" if lessons.topic(practice.b) else "Applying") + " · " + practice.title,
                 "",
             )
+        elif paths[0] and not caps and not active:
+            lead = paths[0][0]
+            self.capability_caption = "LIVE", lead.title + " · " + lead.detail, ""
         self._selected = bool(selected)
         if self._damage is None:
             self._damage = self._shown[2:]
@@ -583,7 +623,17 @@ class Feed(synapses.Feed):
         self._cap_boxes = capview.draw(c, ui, w, h, frame, shift, selected, caps, self.blocked(w, h)) or ()
         if current:
             boxes = lessons.draw(
-                c, w, h, frame, shift, selected, current.outlook, paths[0], ui, (*self.blocked(w, h), *self._cap_boxes)
+                c,
+                w,
+                h,
+                frame,
+                shift,
+                selected,
+                current.outlook,
+                paths[0],
+                ui,
+                (*self.blocked(w, h), *self._cap_boxes),
+                current.step,
             )
             self._cap_boxes = (*self._cap_boxes, *boxes)
             overview.brief_links(c, w, h, frame, shift, synapses._point, current.briefs)
@@ -626,6 +676,7 @@ class Feed(synapses.Feed):
 
     def _leave(self):
         super()._leave()
+        self.motion.clear_view()
         self.capability_caption = None
         self._shown = None
         self._damage = None
@@ -645,7 +696,11 @@ class Feed(synapses.Feed):
                 self._damage = paths, late, current
                 if area := overview.rect(w, h, self._selected):
                     window.queue_draw_area(*area)
-                if old[:2] != paths[:2] or getattr(before, "outlook", None) != getattr(current, "outlook", None):
+                if (
+                    old[:2] != paths[:2]
+                    or getattr(before, "outlook", None) != getattr(current, "outlook", None)
+                    or getattr(before, "step", None) != getattr(current, "step", None)
+                ):
                     if box := work.activity_rect(w, h):
                         window.queue_draw_area(*box)
                     window.queue_draw_area(0, 120, w, max(1, h - 195))

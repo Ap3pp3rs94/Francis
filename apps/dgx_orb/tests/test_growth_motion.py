@@ -88,6 +88,47 @@ class GrowthMotion(unittest.TestCase):
         self.ctx.arc.assert_called_once()
         self.assertFalse(self.motion.moving(10.2))
 
+    def test_sustained_work_moves_on_open_and_in_compact_without_replaying_onset(self):
+        with (
+            patch.object(graph, "_glint") as onset,
+            patch.object(graph.work.graph, "_light") as light,
+        ):
+            tips = []
+            for now in (10, 10.3):
+                self.motion.sample(RUNNING, now)
+                self.project(now)
+                tips.append(light.call_args.args[1])
+            self.assertNotEqual(*tips)
+            self.assertAlmostEqual(tips[0][0], graph._position((424, 389), (624, 389), "capability", (10 / 2.4) % 1)[0])
+            self.assertIsNotNone(self.motion._bounds)
+            self.motion.draw(self.ctx, 108, 108, RUNNING, 10.6)
+            spot = light.call_args.args[1]
+            self.motion.draw(self.ctx, 108, 108, RUNNING, 10.9)
+            self.assertNotEqual(light.call_args.args[1], spot)
+            self.assertIsNone(self.motion._viewport)
+            onset.assert_not_called()
+            light.reset_mock()
+            self.motion.draw(self.ctx, 108, 108, IDLE, 11)
+            light.assert_not_called()
+
+    def test_paused_map_continues_only_while_presenting_live_bounds(self):
+        win, glib = Mock(), Mock()
+        win.get_allocated_width.return_value = 1280
+        win.get_allocated_height.return_value = 900
+        with patch.dict(sys.modules, {"gi.repository.GLib": glib}):
+            for now in (10, 12, 16):
+                self.motion.sample(RUNNING, now)
+                self.project(now)
+                self.motion.watch(win)
+                tick = glib.timeout_add.call_args.args[1]
+                with patch.object(graph.time, "monotonic", return_value=now + 0.05):
+                    self.assertTrue(tick())
+                self.assertLess(win.queue_draw_area.call_args.args[2], 1280)
+            glib.timeout_add.assert_called_once()
+            self.motion.sample(IDLE, 16.1)
+            self.motion.project(self.ctx, 1280, 900, self.frame, (0, 0), signals._point, IDLE, 16.1)
+            self.assertFalse(tick())
+
     def test_paused_map_gets_one_timer_and_final_clear_without_an_idle_loop(self):
         self.start()
         self.project(10.1)

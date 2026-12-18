@@ -1,6 +1,6 @@
 """Private local llama.cpp transport for both single-turn and warm Reply engines, independent of the shared Hermes router."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 import fcntl
 import http.client
 import json
@@ -191,13 +191,14 @@ class _Connection(http.client.HTTPConnection):
 class PrivateModel:
     """Keep the same model for every step, including follow-ups after tool calls."""
 
-    def __init__(self, key, deadline):
+    def __init__(self, key, deadline, *, loading=nullcontext):
         if key not in MODEL_IDS or not math.isfinite(deadline):
             raise PrivateUnavailable("Invalid local model request.")
         self.key = key
         self.model = MODEL_IDS[key]
         self.deadline = deadline
         self.reuse_prefix = False
+        self._loading = loading
         self._stack = None
 
     def __enter__(self):
@@ -215,7 +216,9 @@ class PrivateModel:
                 self._address = Path(root) / "model.sock"
                 self._proc = _spawn(self.key, path, self._address)
                 stack.callback(_stop, self._proc)
-                self._ready()
+                # A denied lease or failed launch must never appear as a live load.
+                with self._loading():
+                    self._ready()
                 self._stack = stack.pop_all()
                 return self
         except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError):

@@ -54,6 +54,7 @@ class LifeView(unittest.TestCase):
     def setUp(self):
         # The journal tests count moon rings. Test traveling light separately in test_growth_motion.
         self.enterContext(patch.object(life.overview, "_glint"))
+        self.enterContext(patch.object(life.overview, "_current"))
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.reader = self.enterContext(patch.object(life.state, "view", return_value=None))
         self.delivery = self.enterContext(patch.object(life.delivery, "read", return_value=None))

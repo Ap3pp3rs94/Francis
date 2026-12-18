@@ -233,12 +233,12 @@ def panel(c, ui, box, reading, stale, current, *, quiet=None):
         def text(left, baseline, value, tone, size=12, bold=False):
             ui.label(c, x + left, y + baseline, value, size, tone, bold, limit=w - left - 14)
 
-        text(16, 26, "Connections", ui.MIST, 15, True)
+        text(16, 26, "Working now" if active else "Connections", ui.MIST, 15, True)
         total = len(active) + len(additions)
         text(
             w - 125,
             25,
-            f"{len(active)} active   {len(additions)} new"
+            f"{len(active)} {'path' if len(active) == 1 else 'paths'}   {len(additions)} new"
             if total
             else "Quiet"
             if not late and not stale
@@ -252,7 +252,7 @@ def panel(c, ui, box, reading, stale, current, *, quiet=None):
         ui.line(c, (x + 16, y + 38), (x + w - 16, y + 38))
         slots = (h - 77) // 39
         pairs = [(edge, False) for edge in active] + [(edge, True) for edge in additions]
-        if additions and len(active) >= slots:
+        if additions and slots > 1 and len(active) >= slots:
             pairs[slots - 1] = (additions[0], True)
         for index, (edge, new) in enumerate(pairs[:slots]):
             base = 57 + index * 39
@@ -374,7 +374,8 @@ def draw(c, w, h, frame, shift, point, reading, selected, now):
                 c.restore()
             for key in work.lanes.KEYS.values():
                 _wire(c, activity, pos(key), "branch", SKY, 0.16)
-            _wire(c, core, activity, "branch", SKY, 0.34)
+            live_lane = any(e.a == ACTIVITY for e in active)
+            _wire(c, core, activity, "branch", SEA if live_lane else SKY, 0.9 if live_lane else 0.34)
             _wire(c, core, journal, "branch", MOON, 0.34)
         for edge in additions:
             a, b = pos(edge.a), pos(edge.b)
@@ -471,6 +472,23 @@ def _glint(c, pos, color, power):
         work.graph._light(c, pos, rgb, size, strength * power)
 
 
+def _current(c, a, b, kind, now):
+    """A soft moving highlight denotes an open operation, never a completion fraction."""
+    phase = (now / 2.4) % 1
+    strength = min(1, 10 * phase, 10 * (1 - phase))
+    point = _position(a, b, kind, phase)
+    # Trace a short section of the actual projected wire, including its bend.
+    for i in range(6, 0, -1):
+        t = phase - i * 0.018
+        if t < 0:
+            continue
+        start = _position(a, b, kind, t)
+        end = _position(a, b, kind, t + 0.018)
+        work.graph._line(c, start, end, SEA, 3.25, strength * (7 - i) / 7)
+    work.graph._light(c, point, SEA, 8, 0.22 * strength)
+    work.graph._light(c, point, (0.90, 1.0, 0.97), 2.85, strength)
+
+
 def _rim(c, center, angle, color, energy):
     """One matching glint along the rim, settling to a steady mark for active work."""
     c.save()
@@ -491,7 +509,7 @@ def _rim(c, center, angle, color, energy):
 
 
 class Motion:
-    """One shared clock for the compact Orb and the projected map. Each change travels once."""
+    """One onset per change, with sustained light only while a live path is present."""
 
     def __init__(self, *, reduced=None):
         self._state = {}
@@ -499,6 +517,8 @@ class Motion:
         self._late = True
         self._angles = {}
         self._viewport = None
+        self._bounds = None
+        self._projected = None
         self._timer = False
         self._reduced = _reduced() if reduced is None else reduced
 
@@ -547,29 +567,47 @@ class Motion:
     def moving(self, now):
         return any(stamp is not None and 0 <= now - stamp < _TRAVEL for _, stamp, _ in self._state.values())
 
+    def clear_view(self):
+        self._viewport = self._bounds = self._projected = None
+
     def project(self, c, w, h, frame, shift, point, reading, now):
-        self._viewport = None
-        if not self.moving(now):
+        self.clear_view()
+        if self._reduced or not reading[0]:
             return
         core = point(frame, "francis", shift, w, h)
+        bounds = []
         c.save()
         try:
             c.rectangle(0, 120, w, max(0, h - 195))
             c.clip()
+            if core:
+                c.rectangle(0, 0, w, h)
+                c.new_sub_path()
+                c.arc_negative(*core, 32, math.tau, 0)
+                c.clip()
+            c.set_line_cap(1)
+            if core and any(e.a == ACTIVITY for e in reading[0]) and (hub := point(frame, ACTIVITY, shift, w, h)):
+                bounds.extend((core, hub))
+                _current(c, core, hub, "branch", now)
             for edge in reading[0]:
                 key = edge.a, edge.b
                 stamp = self._state[key][1]
-                if stamp is None or not 0 <= now - stamp < _TRAVEL:
-                    continue
                 a = point(frame, edge.a, shift, w, h)
                 b = point(frame, edge.b, shift, w, h)
                 if not a or not b or math.dist(a, b) < 2:
                     continue
-                self._viewport = w, h
-                t = (now - stamp) / _TRAVEL
+                bounds.extend((a, b))
+                if edge.kind != "branch":
+                    bounds.extend(p for segment in _segments(a, b, edge.kind) for p in segment)
                 if core:
                     angle = math.atan2(b[1] - core[1], b[0] - core[0])
                     self._angles[key] = angle
+                if stamp is None or not 0 <= now - stamp < _TRAVEL:
+                    _current(c, a, b, edge.kind, now)
+                    continue
+                t = (now - stamp) / _TRAVEL
+                if core:
+                    bounds.extend(((core[0] - 40, core[1] - 40), (core[0] + 40, core[1] + 40)))
                     _rim(c, core, angle, SEA, 1 - t)
                 # Stop painting immediately when the source withdraws the edge.
                 pos = _position(a, b, edge.kind, t)
@@ -577,9 +615,17 @@ class Motion:
                     _glint(c, pos, SEA, min(1, 8 * (1 - t)))
         finally:
             c.restore()
+        if bounds:
+            xs, ys = zip(*bounds)
+            left, top = max(0, int(min(xs)) - 14), max(120, int(min(ys)) - 14)
+            right, bottom = min(w, math.ceil(max(xs)) + 14), min(h - 75, math.ceil(max(ys)) + 14)
+            if left < right and top < bottom:
+                self._viewport = w, h
+                self._bounds = left, top, right - left, bottom - top
+                self._projected = now
 
     def watch(self, window=None):
-        """Only wake a paused map while there is a visible path in transition."""
+        """Refresh just the visible live paths, even when map rotation is paused."""
         if self._timer or self._viewport is None or threading.current_thread() is not threading.main_thread():
             return
         glib = sys.modules.get("gi.repository.GLib")
@@ -616,14 +662,19 @@ class Motion:
             motion._timer = False
             if win is None or motion._viewport != (w, h) or not visible(win):
                 return False
-            # Include one final paint to clear the last frame at rest.
-            win.queue_draw_area(0, 120, w, max(1, h - 195))
-            motion._timer = motion.moving(time.monotonic())
+            # A retired renderer or a hidden scene cannot renew its paint lease.
+            win.queue_draw_area(*motion._bounds)
+            motion._timer = 0 <= time.monotonic() - motion._projected < 0.5
             return motion._timer
 
         self._timer = bool(glib.timeout_add(33, tick))
 
     def draw(self, c, w, h, reading, now):
-        self._viewport = None
+        self.clear_view()
         for angle, color, energy in self.sample(reading, now):
             _rim(c, (w / 2, h / 2), angle, color, energy)
+            if color == SEA and not self._reduced and not energy:
+                # Stay on the same bearing when the map closes. Never rotate the globe.
+                offset = 0.18 * math.sin(now * math.tau / 2.4)
+                p = (w / 2 + 34 * math.cos(angle + offset), h / 2 + 34 * math.sin(angle + offset))
+                work.graph._light(c, p, SEA, 2.4, 0.96)
