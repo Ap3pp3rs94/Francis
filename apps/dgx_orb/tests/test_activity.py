@@ -44,6 +44,20 @@ class Activity(unittest.TestCase):
         activity.emit("reply", "complete")
         self.assertEqual([r["phase"] for r in activity.read()], ["complete", "revised"])
 
+    def test_finishing_an_evaluation_preserves_prior_outcomes_and_other_workers(self):
+        activity.finish("prediction")
+        self.assertFalse(self.root.exists())
+        activity.emit("prediction", "missed", ref=3)
+        self.advance(4)
+        activity.emit("prediction", "evaluating")
+        with patch.object(activity.os, "getpid", return_value=1):
+            activity.finish("prediction")
+        self.assertTrue(activity.read()[0]["live"])
+        activity.finish("prediction")
+        activity.finish("prediction")
+        (result,) = activity.read()
+        self.assertEqual((result["ref"], result["phase"], result["age"]), (3, "missed", 4.0))
+
     def test_late_dead_and_reused_processes_are_inactive(self):
         activity.emit("prediction", "confirmed", ref=4)
         activity.emit("prediction", "evaluating")

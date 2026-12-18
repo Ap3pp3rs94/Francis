@@ -140,15 +140,22 @@ def _focus(key):
 def _resolve(state):
     # Score each forecast once. A change in priority, a human opinion or a
     # second look at the same numbers never counts as an independent result.
+    pending = [r for r in state["events"] if r["scorecard"] == "pending"]
+    if not pending:
+        return []
+    # One marker covers the batch. Only _record can publish results after
+    # saving them, so a pending comparison never replaces the last outcome.
     changed = []
-    for r in state["events"]:
-        if r["scorecard"] != "pending":
-            continue
-        status, reason = forecasts.evaluate(business.ROOT, r["prediction"], today=date.today())
-        if status != "pending":
-            r["scorecard"] = status
-            r["why"] = reason
-            changed.append(r)
+    try:
+        activity.emit("prediction", "evaluating")
+        for r in pending:
+            status, reason = forecasts.evaluate(business.ROOT, r["prediction"], today=date.today())
+            if status != "pending":
+                r["scorecard"] = status
+                r["why"] = reason
+                changed.append(r)
+    finally:
+        activity.finish("prediction")
     return changed
 
 

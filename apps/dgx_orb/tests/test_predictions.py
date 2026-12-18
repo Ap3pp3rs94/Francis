@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "candidate"))
 import francis_business as business
+import francis_judgment as judgment
 from francis_predictions import evaluate, predict
 import francis_ventures as ventures
 
@@ -19,6 +20,8 @@ class Predictions(unittest.TestCase):
         self.today = date.today()
         self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.enterContext(patch.object(business, "ROOT", self.root))
+        self.enterContext(patch.object(judgment, "STOP", self.root / "stop"))
+        self.enterContext(patch.object(judgment.activity, "ROOT", self.root / "activity"))
         self.enterContext(patch.object(business.atom, "check", side_effect=AssertionError("Unexpected site check")))
 
     def group(self, counts, delta=0):
@@ -47,6 +50,76 @@ class Predictions(unittest.TestCase):
         self.assertTrue(0 < len(reason) <= 200 and reason.isprintable())
         self.assertNotIn("Private sample", reason)
         self.assertEqual(before, {f: f.read_bytes() for f in self.root.iterdir()})
+
+    def test_no_activity_without_pending_comparisons(self):
+        with patch.object(judgment.forecasts, "evaluate", side_effect=AssertionError("No pending work")):
+            for events in ([], [{"scorecard": "missed"}, {"scorecard": ""}]):
+                self.assertEqual(judgment._resolve({"events": events}), [])
+        self.assertFalse(judgment.activity.ROOT.exists())
+
+    def test_one_live_marker_for_the_pending_batch_preserves_prior_result(self):
+        self.group([40, 30, 15, 12, 11])
+        self.offer()
+        self.log(10, 8)
+        state = {
+            "events": [
+                dict(scorecard="pending", prediction=self.prediction(key)) for key in ("atom_cohort", "venture_1")
+            ]
+        }
+        board = judgment.activity
+        board.emit("prediction", "confirmed", ref=4, focus="venture")
+        path = board.ROOT / "prediction.json"
+        previous = path.read_bytes()
+
+        def compare(*args, **kwargs):
+            live = [row for row in board.read() if row["live"]]
+            self.assertEqual([(row["lane"], row["phase"]) for row in live], [("prediction", "evaluating")])
+            return evaluate(*args, **kwargs)
+
+        with (
+            patch.object(judgment.forecasts, "evaluate", side_effect=compare) as evaluate_now,
+            patch.object(board, "emit", wraps=board.emit) as emit,
+            patch.object(board, "finish", wraps=board.finish) as finish,
+        ):
+            self.assertEqual(judgment._resolve(state), [])
+        self.assertEqual(evaluate_now.call_count, 2)
+        emit.assert_called_once_with("prediction", "evaluating")
+        finish.assert_called_once_with("prediction")
+        self.assertEqual(path.read_bytes(), previous)
+
+    def test_evaluation_error_removes_live_marker_without_publishing_a_result(self):
+        self.group([40, 30, 15, 12, 11])
+        self.assertIn("1 pending", judgment.handle("/judgment predictions"))
+        path = self.root / "judgment.json"
+        previous = path.read_bytes()
+
+        def fail(*args, **kwargs):
+            self.assertEqual([row["phase"] for row in judgment.activity.read() if row["live"]], ["evaluating"])
+            raise OSError("Synthetic missing source")
+
+        with patch.object(judgment.forecasts, "evaluate", side_effect=fail):
+            self.assertEqual(judgment.handle("/judgment predictions"), judgment._UNAVAILABLE)
+        self.assertFalse(any(row["lane"] == "prediction" for row in judgment.activity.read()))
+        self.assertEqual(path.read_bytes(), previous)
+
+    def test_prediction_outcome_still_requires_a_successful_notebook_write(self):
+        self.offer()
+        self.log(10, 8)
+        self.assertIn("1 pending", judgment.handle("/judgment predictions"))
+        self.log(20, 9)
+
+        def fail(state):
+            self.assertEqual(state["events"][0]["scorecard"], "missed")
+            self.assertFalse(any(row["lane"] == "prediction" for row in judgment.activity.read()))
+            raise OSError("Synthetic write failure")
+
+        with patch.object(judgment, "_save", side_effect=fail):
+            self.assertEqual(judgment.handle("/judgment predictions"), judgment._UNAVAILABLE)
+        self.assertEqual(judgment._load()["events"][0]["scorecard"], "pending")
+        self.assertFalse(any(row["lane"] == "prediction" for row in judgment.activity.read()))
+        self.assertIn("1 missed", judgment.handle("/judgment predictions"))
+        rows = [row for row in judgment.activity.read() if row["lane"] == "prediction"]
+        self.assertEqual([(row["phase"], row["ref"]) for row in rows], [("missed", 1)])
 
     def test_no_record_or_public_notice_alone(self):
         self.assertIsNone(predict(self.root / "missing", "atom_cohort", today=self.today))

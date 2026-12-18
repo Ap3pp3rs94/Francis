@@ -33,10 +33,21 @@ def draw_inspector(c,w,h,detail):
     x,y,ww,hh=inspector_rect(w,h)
     return 'host panel'
 
+def map_relationships(nodes):
+    for n in nodes:
+        if n.parent and (n.kind.startswith(("cap-", "structure"))
+                         or n.kind=="profile"):
+            yield n
+
+def _sphere_world(out,branches):
+    return growth.complete_tree(out,branches)
+
 def draw_labels(w,h):
+    c,ordered,xy,selected,alpha=None,(),{},None,{}
     cx,cy = 0,0
     blocked=[(cx-43,cy-44,cx+43,cy+61),
              (0,0,w,70),(0,h-75,w,h),(0,71,min(w,749),119),(w-186,71,w,119)]
+    occupied=[]
     return blocked
 """
 
@@ -47,17 +58,21 @@ class MapHooks(unittest.TestCase):
         feed.nodes.return_value = ["activity"]
         feed.inspect.return_value = ("Activity", ["Reading"])
         feed.blocked.return_value = [(10, 20, 30, 40)]
-        module = SimpleNamespace(KEY="activity", Feed=lambda: feed, activity_rect=Mock())
+        graph = Mock()
+        graph.member.side_effect = lambda n: n.key == "activity"
+        feed.scene.return_value = False
+        module = SimpleNamespace(KEY="activity", Feed=lambda: feed, activity_rect=Mock(), graph=graph, target=Mock())
         console = Mock()
         env = dict(
             Node=str,
             console=console,
             cairo=Mock(),
+            growth=SimpleNamespace(complete_tree=lambda out, branches: out),
             inspector_rect=lambda w, h: (1, 2, 10, 20),
             zoom_rect=lambda w, h: (w, h),
             attach_connections=lambda rows, *_: rows,
         )
-        with patch.dict(sys.modules, map_signals=SimpleNamespace(), francis_live_panel=module):
+        with patch.dict(sys.modules, map_signals=SimpleNamespace(), francis_work_map=module):
             exec(attach.integrate(FIXTURE), env)
         feed.limit.return_value = 0
         self.assertEqual(env["inspector_scroll_limit"](900, 700, None), 0)
@@ -71,16 +86,40 @@ class MapHooks(unittest.TestCase):
         feed.nodes.assert_called_once_with(str)
         self.assertEqual(env["inspect"](None, SimpleNamespace(key="base")), ("base", []))
         self.assertEqual(env["inspect"](None, SimpleNamespace(key="activity")), ("Activity", ["Reading"]))
+        feed.inspect.assert_called_once_with("activity")
+        items = [
+            SimpleNamespace(key=key, kind=kind, parent="root")
+            for key, kind in [
+                ("activity", "surface"),
+                ("other", "surface"),
+                ("primary", "profile"),
+                ("cap", "cap-domain"),
+            ]
+        ]
+        self.assertEqual(list(env["map_relationships"](items)), [items[0], items[2], items[3]])
+        self.assertEqual(env["_sphere_world"]({"a": 1}, {}), {"a": 1})
+        graph.place.assert_called_once_with({"a": 1}, {})
+        env["activity_target"](800, 600, None, 4, 5)
+        module.target.assert_called_once_with((1, 2, 10, 20), None, 4, 5)
         env["draw_zoom_control"](None, 900, 700, 1.0)
         console.zoom.assert_called_once_with(None, (900, 700), 1.0)
         feed.paint.assert_called_once_with(None, 900, 700, console)
         self.assertEqual(env["draw_labels"](900, 700)[-1], (10, 20, 30, 40))
+        env["enable_live_overlay"]()
+        self.assertTrue(feed.overlay)
+        env["live_activity"](None, 900, 700, {}, (3, 4), None)
+        feed.present.assert_called_once_with(None, 900, 700, {}, (3, 4), None, console, str)
+        feed.scene.return_value = True
+        self.assertEqual(env["draw_labels"](900, 700), [])
 
     def test_rejects_unsupported_ambiguous_and_repeated_hooks(self):
         for source in (
             attach.integrate(FIXTURE),
             FIXTURE.replace("probe[1]", "probe[0]"),
             FIXTURE.replace("def inspect(", "def describe("),
+            FIXTURE.replace("for n in nodes:", "for n in other:"),
+            FIXTURE.replace("    occupied=[]", "    if x:occupied=[]"),
+            FIXTURE.replace("def _sphere_world", "def other_world"),
             FIXTURE.replace("    console.zoom", "    if scale:\n        console.zoom"),
             FIXTURE.replace("    if not ref", "    if not ref:return head,lines\n    if not ref"),
             FIXTURE + "import map_signals\n",
@@ -104,14 +143,22 @@ class PrivateStage(unittest.TestCase):
         self.enterContext(patch.object(attach, "SUPPORT", self.support))
         self.target = parent / "preview"
 
-    def test_only_four_private_files_and_no_overwrite(self):
+    def test_only_required_private_files_and_no_overwrite(self):
         attach.stage(self.source, self.target)
         self.assertEqual(self.source.read_text(), FIXTURE)
         self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o700)
         outputs = {p.name: p for p in self.target.iterdir()}
         self.assertEqual(
             set(outputs),
-            {"activity_field.py", "francis_activity.py", "francis_map_activity.py", "francis_live_panel.py"},
+            {
+                "activity_field.py",
+                "francis_activity.py",
+                "francis_map_activity.py",
+                "francis_live_panel.py",
+                "francis_lanes.py",
+                "francis_activity_graph.py",
+                "francis_work_map.py",
+            },
         )
         self.assertEqual(outputs[self.source.name].read_text(), attach.integrate(FIXTURE))
         for p in outputs.values():

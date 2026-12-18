@@ -130,6 +130,23 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-17 - Live-only activity branch on the DGX Orb
+
+The [map](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)
+groups six searchable points under Live activity. The GTK layer highlights
+current work using the frame and pan offset actually shown. The inspector
+includes a time bar for an active Reply. Completed work clears from the map.
+A pending prediction batch signals evaluation only while the comparison runs.
+The map adds no execution authority and cannot start a business action.
+
+Both public and personalized builds passed 328 offline tests across 33 suites
+and four scenario dry runs. The installed renderer matched the GPU projection
+for the branch at four angles. Offscreen checks exercised paused updates,
+clearing and the control geometry in both map modes at six display sizes.
+After the normal desktop relaunch, both services reported the installed
+versions. A local inference triggered live phases and returned to quiet
+without writing a review. Sub-sample activity can still pass unseen.
+
 ### 2026-12-17 - Rolling Orb activity and continuity across local models
 
 The [live inspector](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)

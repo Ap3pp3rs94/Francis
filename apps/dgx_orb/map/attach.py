@@ -13,6 +13,9 @@ SUPPORT = (
     HERE.parent / "candidate" / "francis_activity.py",
     HERE / "francis_map_activity.py",
     HERE / "francis_live_panel.py",
+    HERE / "francis_lanes.py",
+    HERE / "francis_activity_graph.py",
+    HERE / "francis_work_map.py",
 )
 
 # Each anchor must be an entire, direct statement in its original scope.
@@ -21,7 +24,10 @@ HOOKS = (
         None,
         "import map_signals",
         "",
-        "import francis_live_panel as map_activity\n_feed = map_activity.Feed()\nactivity_rect = map_activity.activity_rect",
+        "import francis_work_map as map_activity\n_feed = map_activity.Feed()\nactivity_rect = map_activity.activity_rect\n"
+        "def activity_target(w,h,detail,x,y):\n    return map_activity.target(inspector_rect(w,h),detail,x,y)\n"
+        "def enable_live_overlay():\n    _feed.overlay = True\n"
+        "def live_activity(c,w,h,frame,shift,selected):\n    _feed.present(c,w,h,frame,shift,selected,console,Node)",
     ),
     (
         "inspector_scroll_limit",
@@ -36,7 +42,24 @@ HOOKS = (
         "",
     ),
     ("snapshot", "    return attach_connections(nodes,catalog,probe[1])", "    nodes.extend(_feed.nodes(Node))", ""),
-    ("inspect", "    if not ref:return head,lines", "    if node.key == map_activity.KEY: return _feed.inspect()", ""),
+    (
+        "inspect",
+        "    if not ref:return head,lines",
+        "    if map_activity.graph.member(node): return _feed.inspect(node.key)",
+        "",
+    ),
+    (
+        "_sphere_world",
+        "    return growth.complete_tree(out,branches)",
+        "    map_activity.graph.place(out,branches)",
+        "",
+    ),
+    (
+        "draw_labels",
+        "    occupied=[]",
+        "    if _feed.scene(c,w,h,ordered,xy,selected,alpha,blocked,console): return []",
+        "",
+    ),
     ("draw_zoom_control", "    console.zoom(c,zoom_rect(w,h),scale)", "", "    _feed.paint(c,w,h,console)"),
     (
         "draw_labels",
@@ -65,6 +88,23 @@ def integrate(text: str) -> str:
             raise ValueError(f"Unexpected or ambiguous renderer code in {scope or 'imports'}.")
     for _, anchor, before, after in HOOKS:
         text = text.replace(anchor, "\n".join(part for part in (before, anchor, after) if part))
+    # Both GPU and Cairo enumerate this same direct loop. Preserve the
+    # original parent, capability and source checks for every other node.
+    membership = '        if n.parent and (n.kind.startswith(("cap-", "structure"))'
+    scopes = [s for s in tree.body if isinstance(s, ast.FunctionDef) and s.name == "map_relationships"]
+    if (
+        len(scopes) != 1
+        or text.count(membership) != 1
+        or not any(
+            isinstance(loop, ast.For)
+            and lines[loop.lineno - 1] == "    for n in nodes:"
+            and isinstance(loop.body[0], ast.If)
+            and lines[loop.body[0].lineno - 1] == membership
+            for loop in scopes[0].body
+        )
+    ):
+        raise ValueError("Expected one supported map relationship loop.")
+    text = text.replace(membership, membership.replace("(n.kind.", "(map_activity.graph.member(n) or n.kind."))
     if len(text.encode("utf-8")) > LIMIT:
         raise ValueError("Patched renderer exceeds the Map loader's size limit.")
     compile(text, "activity_field.py", "exec")
@@ -83,7 +123,7 @@ def read_source(path: Path) -> bytes:
 
 
 def stage(source: Path, destination: Path) -> None:
-    """Validate all inputs before creating an isolated, four-file preview."""
+    """Validate all inputs before creating an isolated preview."""
     renderer = integrate(read_source(source).decode("utf-8"))
     modules = {"activity_field.py": renderer.encode("utf-8")}
     modules.update((path.name, read_source(path)) for path in SUPPORT)
@@ -110,4 +150,4 @@ if __name__ == "__main__":
         stage(args.source, args.destination)
     except (OSError, ValueError, SyntaxError) as exc:
         parser.error(str(exc))
-    print("Staged four Map modules. The running renderer is unchanged.")
+    print("Staged the map and activity modules. The running renderer is unchanged.")

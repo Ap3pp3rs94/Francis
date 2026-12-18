@@ -13,19 +13,22 @@ Start in Reply with **“What are you trying to accomplish?”** Francis can cho
 
 ## Live activity on the map
 
-Open the Orb map. The pinned strip stays in place while you pan or zoom. During a turn it shows the current step and the local model when known. It also covers goal selection, background preparation, independent reviews, prediction outcomes, private offers, ATOM checks and paper simulations. A model process starting is separate from a successful reply.
+Open the main map and select **Find → Live activity** or click the activity strip. The highlighted branch leads from Francis to six kinds of work. Choose a tab or double-click a point to follow it. Select **‹ All** to return to the overview. With a smaller display, you can also use **Find → All** and search for `lane reply` or `lane business`.
 
-Use **Find → Live activity** on the main map. Leave it open while Francis works. The panel follows active steps, shows the latest review topic and suggests a check. Scroll for the timing of each Reply step and recent outcomes in local time. With the optional shell update, clicking the strip opens or closes this panel where space permits.
+| Map point | What lights it up |
+| --- | --- |
+| Reply | Reading, choosing a model, planning, using a tool or answering |
+| Model preload | Preparing a local engine |
+| Reflection | Examining a proposal independently |
+| Review | Comparing observations |
+| Prediction | Checking pending forecasts against evidence |
+| Business | Working on offers, ATOM checks or a paper simulation |
 
-The map uses broad descriptions so private evidence stays in Reply. Ask **“What should we test next?”** for the actual proposal. To inspect an earlier review, use its number in Reply, for example `/judgment show 3`.
+Green indicates work in progress. The links show how activities are grouped. They do not imply that one caused another. The active Reply has a colored time bar and up to 12 timed steps. It clears when the turn ends. **Quiet** means no active work was reported. A stale display clears old signals while it waits for a fresh sample.
 
-- **LIVE** means the step has a recent signal from the same running process. The timer measures time in the displayed step.
-- **LAST** shows a finished step. **CHECK** flags a missed prediction, unverified result or discarded proposal.
-- **PAUSED** and **WAITING** describe the named activity. **QUIET** means no recent activity was reported. **STALE** means the display needs a fresh sample.
+The branch follows the visible map as you rotate, pan or zoom. The integrated shell checks for updates about four times a second, including while rotation is paused. Work shorter than a sample can finish between frames. The live map never holds a finished job open to make it visible. Use `/judgment history` or `/judgment predictions` in Reply for past results.
 
-The display samples about four times a second. The timeline keeps up to 12 transitions from a Reply, including steps that finish between samples. A quick status lookup can leave the last model run visible. Durations measure the recorded steps. A busy writer can drop updates, so the map may miss a step.
-
-The feed stores fixed activity codes, broad topics, engine names, review numbers, process identifiers and timing under `~/.local/share/francis/activity`. It excludes messages, tool arguments, amounts, customer records and model prose. Each category has one current step and up to two recent outcomes. The map ignores active signals older than 150 seconds, outcomes older than a day and records from a prior boot.
+The local feed at `~/.local/share/francis/activity` contains fixed activity codes, engine names, broad topics, review numbers, process identifiers and timing. It excludes messages, tool arguments, amounts, customer records and model prose. The map only displays current work. It ignores recent outcomes still kept in local storage, signals from earlier boots, inactive processes and active signals older than 150 seconds.
 
 ## Independent judgment
 

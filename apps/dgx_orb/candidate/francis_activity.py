@@ -179,6 +179,22 @@ def _rows(fd, lane, boot, now):
     return valid
 
 
+def finish(lane):
+    """End an observation without changing any outcome or another worker's signal."""
+    if type(lane) is not str or lane not in LANES:
+        return
+    try:
+        with ExitStack() as stack:
+            fd = _directory(stack)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            boot, pid = _boot(), os.getpid()
+            entries = _rows(fd, lane, boot, time.clock_gettime_ns(time.CLOCK_BOOTTIME))
+            if entries and entries[0][0] in ACTIVE and entries[0][4:6] == [pid, _started(pid)]:
+                _store(fd, lane, [boot, entries[1:]])
+    except _ERRORS:
+        pass
+
+
 def clear(*lanes):
     """Forget the requested lanes, including any interrupted writes. False means retry."""
     if not lanes or any(type(lane) is not str or lane not in LANES for lane in lanes):

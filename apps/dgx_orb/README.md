@@ -22,9 +22,9 @@ The [live strip and inspector](self-direction.md#live-activity-on-the-map) read 
 /usr/bin/python3 -IB map/attach.py /path/to/activity_field.py ~/francis-map-review
 ```
 
-The helper checks the renderer structure and stages four files in a new private folder. It refuses ambiguous or repeated hooks. Back up the originals and verify the staged files with the host loader. Install `francis_activity.py`, `francis_map_activity.py` and `francis_live_panel.py` beside the renderer first, then replace `activity_field.py` atomically. Use the matching activity writer in Reply. Open **Find → Live activity** on the main map.
+The helper checks the renderer structure and stages seven files in a new private folder. It refuses ambiguous or repeated hooks. Back up the originals and verify the staged files with the host loader. Install the six support modules beside the renderer first, then replace `activity_field.py` atomically. Use matching versions of `francis_activity.py` and `francis_judgment.py` in Reply. Open **Find → Live activity** on the main map.
 
-The optional [shell helper](map/attach_control.py) makes the strip clickable when it has room. Stage the shell in its own new folder.
+For the live graph overlay, clickable strip and six inspector tabs, stage the original, unmodified shell separately using the [shell helper](map/attach_control.py). A renderer-only installation updates graph highlights on the slower graph snapshot clock and supports navigation through Find.
 
 ```sh
 /usr/bin/python3 -IB map/attach_control.py /path/to/linux_orb_galaxy.py ~/francis-map-controls
