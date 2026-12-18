@@ -299,8 +299,10 @@ class Center:
         self.review_health = None
         self.review_last = None
         from francis_business import LocalReview
+        from francis_idle import Idle
 
         self.business_review = LocalReview()
+        self.idle_review = Idle()
         if app and autopoll and self.local_review:
             try:
                 from francis_autonomy import Coordinator
@@ -430,7 +432,7 @@ class Center:
         self.business_note = line(content, "Business review is waiting for an idle moment.", "state")
         line(
             content,
-            "In Reply, /business shows the ATOM priority, /venture manages private offer drafts and /paper opens simulations.",
+            "Use /judgment to see what changed, /challenge to question a priority or /judgment pause to suspend independent review. When idle I can compare local evidence and draft a private test.",
         )
         self.switch(content, "chat_context", "Include context when I send a message")
         line(
@@ -2388,13 +2390,19 @@ class Center:
         enabled = self.active() and not self.engine.error and not STOP.exists()
         busy = bool(
             self.sending
-            or self.job
+            or self.clock() < self.typing_until
             or self.card_review
             or self.card_cancel
             or self.bubble.entry.get_buffer().get_char_count()
             or self.bubble._pending is not None
         )
-        text = self.business_review.poll(self.worker, now=time.monotonic(), enabled=enabled, busy=busy)
+        now = time.monotonic()
+        self.idle_review.poll(
+            now=now,
+            enabled=enabled,
+            busy=busy or bool(self.home and not self.home.closed and (self.home.dialog or self.home.handoff)),
+        )
+        text = self.business_review.poll(self.worker, now=now, enabled=enabled, busy=busy or bool(self.job))
         note = text or ("Business review is waiting for an idle moment." if enabled else "Business review is paused.")
         if self.business_note.get_text() != note:
             self.business_note.set_text(note)
@@ -2778,6 +2786,7 @@ class Center:
         return True
 
     def close(self):
+        self.idle_review.close()
         self.stop_introduction()
         if self.listen:
             self.listen.clear()

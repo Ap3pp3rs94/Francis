@@ -130,6 +130,20 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-17 - Independent local review and prediction checks
+
+The [judgment notebook](../../apps/dgx_orb/self-direction.md#independent-judgment)
+compares dated signals, stores competing hypotheses and uses reported outcomes
+and subsequent independent samples to revise the next test. The model can
+suggest a question after an idle interval. Review outcomes grant no execution
+authority. Without new evidence an open proposal can remain unresolved.
+
+The 206 offline tests passed on the packaged and Spark sources. An opt-in
+[on-device rehearsal](../../apps/dgx_orb/tests/judgment_live.py) used synthetic
+records to exercise an idle proposal, a model switch, changed evidence,
+refutation and an isolated challenge. No operating or trading results are
+inferred from this rehearsal.
+
 ### 2026-12-17 - DGX Orb companion and local Reply continuity
 
 The [DGX desktop companion](../../apps/dgx_orb/README.md) adds local model

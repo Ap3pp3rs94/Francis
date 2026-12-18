@@ -175,6 +175,12 @@ def show(h):
         else:
             txt(body, "No open item in this reading." if not view["open"] else "The next review is pending.", "body")
         rule(body)
+        # Show only the same completed local reading that is visible in controls.
+        independent = getattr(getattr(h.center, "business_review", None), "text", None)
+        if independent:
+            txt(body, "WHAT I’M QUESTIONING", "kicker")
+            txt(body, independent, "body", limit=54)
+            rule(body)
         txt(body, "CHANGES    /    THIS SESSION", "kicker")
         if state and state.changes:
             txt(

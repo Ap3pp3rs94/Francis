@@ -12,18 +12,15 @@ import francis_atom_check as atom
 
 ROOT = Path.home() / ".local/share/francis/operations"
 PHASES = ("visits", "signups", "paid", "activated", "first builds")
-PROOF = (
-    "My first priority is one paying ATOM customer who can activate the product, "
-    "finish a build and inspect the handoff."
-)
-HELP = """Use /business to see my priority and /business check to read ATOM’s public launch notice.
+PROOF = "I compare progress through ATOM’s first build with evidence for other opportunities."
+HELP = """Use /judgment to see competing explanations, /business to see my priority and /business check to read ATOM’s public launch notice.
 Record a single group of unique customers with /business cohort YYYY-MM-DD VISITS SIGNUPS PAID ACTIVATED BUILDS. Use a cohort start date, excluding tests. Re-entering the same date replaces its counts.
 Use /venture new plus an optional brief for a private business draft. /venture shows the queue. /paper opens offline simulations. No real payments, trades, customer messages or launches."""
 MISSION = (
-    "Help the user manage a portfolio of businesses. Prioritize a working paid ATOM path, "
+    "Help the user manage a portfolio of businesses. Question the current priority when evidence changes, "
     "validate one offer before scaling, and measure repeat use and costs. ATOM is a separate product. "
     "Business figures need dated evidence. Never assume access to customers, live billing, market feeds or accounts. "
-    "Use /business for local product status, /venture new to draft an offer, or /paper for fictional simulations. "
+    "Use /judgment to inspect my evidence and /challenge for a competing explanation. Use /business for local product status, /venture new to draft an offer, or /paper for fictional simulations. "
     "Do not imply real trades, gains, launches or automated management. These are goals, not permissions."
 )
 _KEYS = ("name", "buyer", "problem", "offer", "test", "success")
@@ -57,7 +54,13 @@ def folder():
 
 
 def is_command(body):
-    return isinstance(body, str) and re.match(r"^/(?:business|paper|venture)(?:\s|$)", body, re.I) is not None
+    import francis_judgment as judgment
+
+    return (
+        judgment.is_command(body)
+        or isinstance(body, str)
+        and re.match(r"^/(?:business|paper|venture)(?:\s|$)", body, re.I) is not None
+    )
 
 
 def draft(body):
@@ -82,7 +85,7 @@ def _save(name, value):
             tmp.unlink(missing_ok=True)
 
 
-def _read(name):
+def _read(name, *, limit=8192):
     try:
         fd = os.open(folder() / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -94,7 +97,7 @@ def _read(name):
             or s.st_mode & 0o077
             or s.st_nlink != 1
             or not stat.S_ISREG(s.st_mode)
-            or s.st_size > 8192
+            or s.st_size > limit
         ):
             raise OSError("Unreadable local evidence")
         obj = json.load(f)
@@ -155,28 +158,9 @@ def _next(nums):
 
 
 def priority():
-    """Reconsider the bottleneck from existing local evidence only, without a model or network."""
-    if not ROOT.exists():
-        return "My business goal is to verify ATOM’s path from signup to a completed build."
-    data = _read("cohort.json")
-    site = _read("public.json")
-    if site:
-        when = date.fromisoformat(site["observed"])
-        if when > date.today() or not _valid_status(site["status"]):
-            raise ValueError("Invalid public reading")
-        if (date.today() - when).days <= 1:
-            marks = site["status"]
-            if "closed" in (marks["signup"], marks["checkout"], marks["download"]):
-                return "My priority is verifying ATOM’s public customer path. " + atom.next_test(marks)
-    if data:
-        start, counts = _cohort(data)
-        return (
-            "My priority for the ATOM group from "
-            + start.isoformat()
-            + " is the next customer milestone. "
-            + _next(counts)
-        )
-    return "My priority is to verify ATOM’s current access status. Use /business check to refresh the public notice."
+    from francis_judgment import priority as reconsider
+
+    return reconsider()
 
 
 class LocalReview:

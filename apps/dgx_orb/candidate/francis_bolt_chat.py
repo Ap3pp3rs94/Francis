@@ -22,6 +22,8 @@ import francis_models as models  # noqa: E402
 import francis_continuity as continuity  # noqa: E402
 import francis_direction as direction  # noqa: E402
 import francis_business as business  # noqa: E402
+import francis_judgment as judgment  # noqa: E402
+import francis_reflection as reflection  # noqa: E402
 import francis_warm as warm  # noqa: E402
 
 PREFIX = "mcp__orb_desktop__"
@@ -446,10 +448,13 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
     remaining()
     # A long-running Reply window may still have the old context() in memory.
     history = [(q, a) for q, a in history if models.parse(q) is None and not business.is_command(q)]
-    purpose = brief = None
+    purpose = brief = investigation = None
     if not (extra or {}).get("question"):
+        investigation = judgment.handle(body)
+        if isinstance(investigation, str):
+            return dict(status="complete", text=investigation, orb_tools_completed=[])
         brief = business.draft(body)
-        if brief is None:
+        if brief is None and investigation is None:
             local = business.local(body)
             if local is not None:
                 return dict(status="complete", text=local, orb_tools_completed=[])
@@ -462,7 +467,7 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
                 elif models._intent("Continue", (), history) != "flash":
                     warm.prepare("bolt")
             return dict(status="complete", text=notice, orb_tools_completed=[])
-        if brief is None:
+        if brief is None and investigation is None:
             thread = direction.Thread()
             history = continuity.recall(
                 HERE / "runtime/conversation/messages.sqlite3", input_id, body, history, thread=thread
@@ -478,12 +483,18 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
             if guide:
                 return dict(status="complete", text=guide, orb_tools_completed=[])
     allowed = permitted(body) if not (extra or {}).get("question") else set()
-    if brief is not None:
+    if brief is not None or investigation is not None:
         allowed = set()
     elif not allowed and not (extra or {}).get("question"):
         purpose = direction.opportunity(body, thread.current is not None)
     try:
-        choice = models.choose(body, allowed, history, pool=keep_warm, purpose=bool(purpose) or brief is not None)
+        choice = models.choose(
+            body,
+            allowed,
+            history,
+            pool=keep_warm,
+            purpose=bool(purpose) or brief is not None or investigation is not None,
+        )
     except models.SelectionError as exc:
         return dict(status="complete", text=str(exc), orb_tools_completed=[])
     completed = []
@@ -514,7 +525,9 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
             _ok(specs)
         if purpose:
             history = direction.grounding(history, thread.current)
-        if brief is not None:
+        if investigation is not None:
+            messages = investigation
+        elif brief is not None:
             # A separate text-only call with no credentials, workspace, or previous customer context.
             messages = [
                 dict(role="system", content=continuity.IDENTITY + " " + business.DRAFT),
@@ -526,6 +539,8 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
                 r"\b(?:atom|ventures?|business(?:es)?|revenue|paid product|portfolios?|trading|profit)\b", body, re.I
             ):
                 messages[0]["content"] += "\n" + business.MISSION
+                if not allowed and not (extra or {}).get("question"):
+                    messages[0]["content"] += judgment.hint()
         if purpose:
             messages[0]["content"] += "\n" + direction.instruction(purpose, bool((extra or {}).get("goal")))
             if purpose == "rethink" and direction.command(body) is None:
@@ -538,7 +553,13 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
                     if purpose == "new"
                     else "Reconsider your previous aim. Keep my constraints and choose a different experiment."
                 )
-        elif brief is None and not allowed and not (extra or {}).get("question") and direction.open_observation(body):
+        elif (
+            brief is None
+            and investigation is None
+            and not allowed
+            and not (extra or {}).get("question")
+            and direction.open_observation(body)
+        ):
             messages[0]["content"] += "\n" + direction.OPTION
 
         def dispatch(name, args, ident):
@@ -591,9 +612,15 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
                 if step:
                     progress("response")
                 params = dict(tools=_specs(specs)) if specs and step < MAX_STEPS - 1 else {}
-                if purpose or brief is not None:
+                if purpose or brief is not None or investigation is not None:
                     _ok(not specs and not allowed and not step)
-                    params["response_format"] = business.FORMAT if brief is not None else direction.FORMAT
+                    params["response_format"] = (
+                        reflection.FORMAT
+                        if investigation is not None
+                        else business.FORMAT
+                        if brief is not None
+                        else direction.FORMAT
+                    )
                 if engine is bolt:
                     params["resident"] = True
                 r = engine.generate(messages, max_tokens=960, temperature=0.15, timeout=remaining(), **params)
@@ -602,7 +629,7 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
                 message = row["message"]
                 _ok(message["role"] == "assistant" and not message.get("refusal") and not message.get("function_call"))
                 calls = message.get("tool_calls")
-                if purpose or brief is not None:
+                if purpose or brief is not None or investigation is not None:
                     _ok(not calls)
                 if not calls:
                     _ok(row["finish_reason"] == "stop")
@@ -614,7 +641,10 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
                     )
                     if purpose:
                         response = direction.render(response, correction=body if purpose == "rethink" else None)
-                    answer = business.finish(response) if brief is not None else _plain(response, completed, body)
+                    if investigation is not None:
+                        answer = judgment.finish(investigation, response)
+                    else:
+                        answer = business.finish(response) if brief is not None else _plain(response, completed, body)
                     result = dict(status="complete", text=answer, orb_tools_completed=completed)
                     note = tracker.finish()
                     if note:

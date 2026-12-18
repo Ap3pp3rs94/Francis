@@ -11,11 +11,38 @@ Start in Reply with **“What are you trying to accomplish?”** Francis can cho
 | `/venture new` | Have Francis choose a buyer, problem, offer, test and success criterion, then save a private preview |
 | `/paper` | See the portfolio simulator commands |
 
-Home uses its own verified records. Its review can propose a goal based on an obstacle, dependency or missing evidence. With review enabled, the desktop also checks the saved ATOM evidence about once a minute when idle. It pauses on mute or STOP. This review reads local files only. It cannot change an account, launch an offer or trade.
+## Independent judgment
 
-## ATOM goes first
+Ask **“What changed your mind?”** in Reply. Francis compares fresh access notices, the weakest step in the latest ATOM customer group and interest in active drafts. He considers conflicting evidence, small samples, possible alternative explanations and the cost of testing a proposal. A notice that signup is closed can reflect an intentional pilot. A different offer with repeatable demand can take priority.
 
-The outcome is **one paying customer who activates ATOM, completes a first build and can inspect the handoff**. Track how much support the customer needed and the cost of delivering that build before expanding.
+| In Reply | What it does |
+| --- | --- |
+| `/judgment` or “What are you curious about?” | See the current question, evidence, competing explanation, proposed test and reversal condition |
+| `/challenge` | Ask the current local model to reconsider the priorities and save a new hypothesis if it passes validation |
+| `/challenge We should build every feature before testing demand.` | Examine any premise once, without supplying business records or adding it to the notebook |
+| `/judgment history` and `/judgment show 2` | Review the last five entries or inspect an earlier decision by its number |
+| `/judgment result 2 refuted` | Record the outcome for that review. Replace 2 with the actual ID. Other choices are `supported` and `unclear` |
+| `/judgment predictions` | Inspect which numerical predictions held up, missed, remain pending or proved inconclusive |
+| `/judgment pause` and `/judgment resume` | Control future independent review |
+| `/judgment forget` | Clear this notebook and pause it. Reply history and business records remain separate |
+
+A reported failure retires that line of inquiry under the same evidence. A successful test still needs replication. The notebook keeps the latest 96 reviews, including the dated basis for changes. The three local engines can consult the same review. A user correction or saved goal still takes precedence. Outcome tracking changes the ranking of future questions without changing model weights.
+
+### What happens without a prompt
+
+While the desktop is running with local review enabled, the controls and **Home → Now** can show a question from saved local evidence. A lightweight comparison runs about once a minute when the Orb is free. After 90 seconds without Reply activity, a separate worker can draft a competing hypothesis. Auto uses Qwen for this step. Explicit model pins are honored. The worker requires 16 GiB of spare memory above the model minimum, yields to active turns and respects mute, snooze and STOP. It has a 65-second time limit and waits at least 30 minutes between attempts. At most one idle hypothesis is saved per day. An unchanged, untested model proposal waits for evidence.
+
+The worker receives aggregate observations and recent review summaries. It has no access to action tools, chat transcripts, venture descriptions, customer identities or brokerage data. It makes no website requests. Use `/business check` to refresh the public reading. The business notebook is stored in `~/.local/share/francis/operations/judgment.json`. A one-time challenge remains visible in its Reply conversation.
+
+### Testing the predictions
+
+Francis records a numerical prediction when the selected evidence supports a comparison. A later ATOM group must start after the prediction date. A uniquely weakest transition needs at least ten entrants. For a venture, the first qualifying follow-up needs at least ten additional reviewers. Late interest from earlier reviewers can make the result inconclusive. A missed prediction reduces the weight of that signal in subsequent decisions. An unchanged sample cannot count as confirmation.
+
+Model proposals are fallible. A proposed test and its outcome are separate records. A full month without new observations can leave a question open. The desktop never launches a product, changes billing, contacts a customer or places an order through this review.
+
+## ATOM customer path
+
+One measurable outcome is **one paying customer who activates ATOM, completes a first build and can inspect the handoff**. Track how much support the customer needed and the cost of delivering that build before expanding.
 
 Use `/business check` for a dated reading of [ATOM’s public notice](https://buildwithatom.com/#access). The parser recognizes a limited set of phrases for launch pricing, target dates and closed access. Confirm availability separately before drawing conclusions about purchases or activation.
 
@@ -26,7 +53,7 @@ Use `/business check` for a dated reading of [ATOM’s public notice](https://bu
 3. **Days 5–6** — Complete a first build from a sample project. Open the handoff and record failures, elapsed time and support needed.
 4. **Day 7** — Decide whether a paid pilot is ready. Keep test runs out of real customer totals. A successful rehearsal leaves actual paid use unverified.
 
-`/business check` makes one request to the public homepage. It reads the launch notice without logging in or following links. Unrecognized wording yields an unknown status. A current closure notice takes priority over older customer counts.
+`/business check` makes one request to the public homepage. It reads the launch notice without logging in or following links. Unrecognized wording yields an unknown status. An apparent mismatch between a closure and reported use triggers a check of dates and access routes.
 
 To record real results, use `/business cohort YYYY-MM-DD VISITS SIGNUPS PAID ACTIVATED BUILDS`. Supply cumulative counts of unique people from the same starting group, in order. Exclude staff, test accounts and duplicates. Only the latest group is retained. Francis highlights the first step with zero completions or the lowest observed conversion rate. Small groups give tentative signals.
 

@@ -2,7 +2,7 @@
 
 [Model switching](model-switching.md) · [Self-direction and business tools](self-direction.md) · [Offline report builder](release-handoff-builder.html)
 
-The Linux desktop companion uses the same Francis identity and Reply conversation across local models. The desktop review can suggest an objective from verified work and recheck local ATOM evidence while idle. The operator retains control over model selection and any external action.
+The Linux desktop companion uses the same Francis identity and Reply conversation across local models. The desktop review can suggest an objective from verified work and recheck local ATOM evidence while idle. Ask **“What changed your mind?”** for the latest [independent review](self-direction.md#independent-judgment). The operator retains control over model selection and any external action.
 
 ## Try it locally
 
@@ -31,6 +31,6 @@ The full desktop uses Ubuntu on Xorg, GTK 3 with PyGObject and Cairo, a user sys
 - [Model files and engine checks](candidate/francis_private_model.py) define the supported GGUF names, split sizes and ARM64 CUDA llama.cpp binary under `~/.hermes`.
 - [Reply transport](candidate/orb_message_surface.py) and [Bolt](candidate/francis_bolt.py) define the Python environments on a configured host.
 - [Home](candidate/francis_home.py) can read the existing desktop pair with `--health --check`. A source checkout alone does not supply that pair.
-- [The offline runner](tests/run.sh) avoids real inference. In a configured environment, run a scenario such as `/usr/bin/python3 -IB tests/direction_live.py --live --blank` to exercise actual local models. Other opt-in scenarios cover [handoffs](tests/one_francis.py), [latency](tests/fluid.py), [deletion](tests/forget_warm.py) and [a private venture and simulated transactions](tests/offer_live.py). These checks can use substantial GPU memory.
+- [The offline runner](tests/run.sh) avoids real inference. In a configured environment, run a scenario such as `/usr/bin/python3 -IB tests/direction_live.py --live --blank` to exercise actual local models. Other opt-in scenarios cover [independent judgment](tests/judgment_live.py), [handoffs](tests/one_francis.py), [latency](tests/fluid.py), [deletion](tests/forget_warm.py) and [a private venture and simulated transactions](tests/offer_live.py). These checks can use substantial GPU memory.
 
 The prototype and simulations provide no payment, customer outreach, publishing or brokerage connection.
