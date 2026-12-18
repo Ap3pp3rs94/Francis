@@ -37,7 +37,7 @@ TACTICS = {
         "scope": (
             "Describe Francis in Reply accurately. I can prepare text, review approved records and test fixed "
             "instructions in local practice. I have no general image or 3D generator, unrestricted file access "
-            "or weight training here. A listed tool alone proves no result."
+            "or permission to rewrite my base models. A listed tool alone proves no result."
         ),
         "source": (
             "Ground each capability in the actual interface and each completed action in its own verified result. "

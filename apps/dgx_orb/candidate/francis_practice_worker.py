@@ -328,7 +328,7 @@ def _idle():
     return watcher._available(time.monotonic()) and _free()
 
 
-def _deliver(message):
+def _deliver(message, *, guard=None):
     if not _enabled(need_auto=False) or not _allowed() or not _idle():
         return False
     chat = state.sources.CHAT
@@ -341,6 +341,7 @@ def _deliver(message):
             or not _allowed()
             or not _enabled(need_auto=False)
             or not watcher._available(time.monotonic())
+            or (guard is not None and not guard())
         ):
             return False
         if not db.execute(
@@ -487,12 +488,24 @@ def scheduled():
     if task and (task != "report" or _allowed()):
         tick(daytime=True)
         return
-    _share_gain()
+    import francis_discretion as timing
+
+    try:
+        if timing.read() is None:
+            _share_gain()
+        elif timing.check(sys.modules[__name__], defer=defer):
+            return
+    except timing._ERRORS:
+        pass  # Never turn a missing judgment into permission to interrupt.
     if not defer:
         tick(ongoing=True)
 
 
 def main(args):
+    if len(args) == 3 and args[0] == "--timing-step":
+        import francis_discretion as timing
+
+        return timing.calculate(sys.modules[__name__], *args[1:])
     if len(args) == 2 and args[0] == "--enroll":
         lesson.enroll(date.fromisoformat(args[1]))
     elif args == ["--tick"]:
@@ -534,6 +547,9 @@ if __name__ == "__main__":
     env = watcher._environment()
     os.environ.clear()
     os.environ.update(env)
+    if sys.argv[1:2] in (["--nightly"], ["--timing-step"]):
+        # The read-only Reply focus flag is on the same login session's bus.
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={pm._RUN}/bus"
     try:
         raise SystemExit(main(sys.argv[1:]))
     except _ERRORS:

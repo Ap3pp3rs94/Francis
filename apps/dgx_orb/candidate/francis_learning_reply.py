@@ -14,6 +14,7 @@ import francis_initiative as initiative
 import francis_nightly as nightly
 import francis_practice as practice
 import francis_practice_cases as cases
+import francis_discretion as timing
 
 _ERRORS = nightly._ERRORS
 _PICK = re.compile(
@@ -63,7 +64,7 @@ _FEATURES = (
 _LEARNING = (
     "I can practice skills between chats. I choose a topic, test a different approach on fresh examples "
     "and use it in Auto only if it improves the score without losing a correct detail. "
-    "That changes how I answer. It doesn’t retrain the models or give me new tools."
+    "Those practice checks change how I answer without rewriting the base models or adding tools."
 )
 _REPAIR = "I was wrong to say I couldn’t learn. I can practice between chats. "
 _TOOLS = "I also overstated my tools. I have specific app controls here, without general image generation, 3D generation or unrestricted file access. "
@@ -122,6 +123,12 @@ _OTHER_SESSION = re.compile(
 _CURRENT = re.compile(r"\b(?:ongoing|continuous|background|on your own|between chats|right now|still learning)\b", re.I)
 _CYCLE = re.compile(r"^Practice cycle [1-9]\d* · \d{4}-\d{2}-\d{2}(?:\n|$)")
 _UNVERIFIED = "I can’t verify my ongoing practice right now."
+_TIMING = re.compile(
+    r"(?:francis )?(?:how do you (?:know|decide|choose) (?:when|whether) to (?:speak up|interrupt me|tell me|stay quiet)"
+    r"|why did you (?:stay quiet|speak up)|how(?: is|'s) your (?:weight training|timing|adapter)(?: going)?"
+    r"|(?:do|can|did|have|are) you (?:actually |really )?(?:chang(?:e|ed|ing)|updat(?:e|ed|ing)|train(?:ed|ing)?|retrain(?:ed|ing)?)"
+    r" (?:your |the |an? )?(?:model weights|weights|neural network|timing adapter|adapter|underlying model)s?)"
+)
 _RELATED = re.compile(
     r"\b(?:your (?:morning report|nightly|(?:next |last |overnight |ongoing |continuous |background )?(?:practice|lesson|training|learning))"
     r"|you(?:['’](?:ve|re|ll|d))? (?:(?:already|actually|recently|just|will|have|been|were|are|still|also|really|can|could) ){0,4}"
@@ -158,6 +165,7 @@ def direct(text):
         or _ABILITY.fullmatch(q)
         or _DAY.fullmatch(q)
         or _ONGOING.fullmatch(q)
+        or _TIMING.fullmatch(q)
     )
 
 
@@ -182,6 +190,8 @@ def abilities():
             status = "Nightly practice is enabled."
             if nightly._always(book):
                 status += " My mistakes can become goals on the map. In Auto I can combine checks into a new method, test it against a simpler one and remove an instruction if it gets in the way. I also look for repeated problems on this Spark."
+                if timing.read():
+                    status += " " + timing.summary()
         elif book and not book["enabled"]:
             status = "Nightly practice is turned off."
         else:
@@ -413,7 +423,8 @@ def _recent(run, input_id, *, topic=""):
 
 def _posted_gain(body):
     """Rebuild the exact delivered result. A notice alone is never evidence."""
-    if not _CYCLE.match(body):
+    short = body.startswith("I’ve been working on ")
+    if not short and not _CYCLE.match(body):
         return ""
     book = nightly.read()
     if not nightly._always(book) or not nightly._permitted():
@@ -423,11 +434,15 @@ def _posted_gain(body):
         if (
             run["posted"]
             and run["day"] <= today
-            and body.startswith(f"Practice cycle {run['cycle']} · {run['day']}\n")
+            and (short or body.startswith(f"Practice cycle {run['cycle']} · {run['day']}\n"))
             and nightly.complete(run)
             and any(nightly._gain(run, key) for key in practice.ENGINES)
         ):
+            if short and timing.note(run) != body:
+                continue
             result = nightly.continuous_result(run)
+            if short:
+                return result
             return result if body == result and len(result) < 4000 else ""
     return ""
 
@@ -460,6 +475,16 @@ def _ongoing(input_id, *, explicit):
 
 def answer(text, input_id=None):
     q = _plain(text)
+    if _TIMING.fullmatch(q):
+        return timing.summary()
+    if q == "why did you tell me that" and input_id:
+        try:
+            turn = _previous(input_id)
+            if turn and turn[0] is None and (result := _posted_gain(turn[1])):
+                return result
+        except _ERRORS:
+            pass
+        return None
     if _ABILITY.fullmatch(q):
         return abilities()
     if _PICK.fullmatch(q):
@@ -537,6 +562,11 @@ def answer(text, input_id=None):
 def grounding(body, input_id):
     try:
         q = _plain(body)
+        if re.search(
+            r"\b(?:model weights|your weights|(?:your |timing )adapter|when to speak up|weight training|interrupt me)\b",
+            q,
+        ):
+            return "\nYour verified local timing status. Answer in the first person when relevant. " + timing.summary()
         related = _RELATED.search(body)
         ongoing = _ONGOING.fullmatch(q)
         if not (related or ongoing or _REFERENCE.search(body) or _FOLLOW.fullmatch(q) or _ONGOING_FOLLOW.fullmatch(q)):

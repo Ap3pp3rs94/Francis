@@ -85,6 +85,8 @@ Ask **“What time is it?”** for the local clock on the Spark. It also supplie
 | `/life learning` or “What did you learn?” | See retained lessons and measured automatic preload outcomes |
 | “What did you learn overnight?” | See the selected skill, why Francis chose it and the measured results |
 | `/life learning on` or `/life learning off` | Enable or pause nightly learning and its reports. The local timer must be installed. |
+| `/life timing` or “How do you decide when to speak up?” | Check the local training result and the latest decision about sharing a practice gain |
+| `/life timing on` or `/life timing off` | Train a small Bolt adapter during idle practice, or remove it and keep optional practice gains on the map |
 | `/life learning forget` | Stop the routine and clear practice records, learned methods and local preload samples. Delivered messages remain in Reply. |
 | `/life archive` | Recheck the encrypted copy of the latest saved brief |
 | `/life next` | Request an earlier review if there’s new evidence |
@@ -100,6 +102,18 @@ The worker uses Qwen in automatic mode and respects manual model selection. All 
 With private work enabled, a fresh review can reuse a verified finding on the same subject. It compares the proposed question and check against the previous ones. When ordinary chat context is enabled, a relevant ATOM question can use a bounded historical finding across model switches. A past observation cannot establish present availability.
 
 The automatic preload predictor keeps up to 64 local timing samples and hashed turn references. It checks that both turns remain complete and adjacent in the same Reply session within two minutes. Three or more matching transitions with at least three quarters of the recent votes can change whether the alternate model is prepared. A manual selection still wins. The measurements cover preparation and prediction matches. They cannot by themselves establish a speed improvement.
+
+### Deciding when to speak up
+
+With ongoing practice enabled, `/life timing on` asks Francis to learn when a verified improvement merits a short update in Reply. The map shows model preparation, example processing, weight training, comparison and later decisions while each operation runs. Very short steps may pass between readings. A result stays available through `/life timing` after the activity ends.
+
+This is one local training run. Francis fits a rank-one LoRA adapter to Bolt’s output layer on 56 synthetic examples. The examples favor mentioning improvements after a correction, retry or confirmed error in Reply, or when at least two more details were correct. They favor leaving small routine gains on the map. The labels are starting preferences. Training uses no conversations, drafts or personal files.
+
+Francis runs the same 28 separate examples with the adapter off and on. The two test subjects are absent from training. He keeps the adapter only if the score increases, every previously correct decision stays correct, at least 25 decisions match the targets and every example labeled quiet stays quiet. The result measures this small test only. An interrupted attempt can retry after 30 minutes. A completed comparison ends the training run.
+
+Only a new, completed practice gain is eligible. Bolt sees the skill, reason category and gain in correct details. Its choice can suppress an optional notice. Francis waits for ordinary Reply to lose focus and for three minutes without changes to the conversation. At most one optional practice notice can appear per local day. Quiet hours, mute, snooze, active conversations, pending questions, manual model selection, memory limits and pause controls still take priority. The morning report and replies to your own questions follow their existing schedules.
+
+The private file `timing-v1.json` in the journal keeps the comparison, any winning weights and a record of the latest decision. The adapter changes only two choice logits in an isolated Bolt session. Regular conversation, tools, base model files and other models stay unchanged. `/life timing off` deletes the adapter and silences optional practice notices. `/life learning forget` removes that record along with the practice history. Messages already delivered remain in Reply.
 
 ### Ongoing practice and system checks
 

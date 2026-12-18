@@ -130,6 +130,33 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 21:07Z - Learn when a practice gain merits an update
+
+Roadmap area:
+P1_INTERFACE, P3_GOVERNANCE, P8_MEMORY and P9_OBSERVABILITY on the DGX Orb
+
+The [practice worker](../../apps/dgx_orb/self-direction.md#deciding-when-to-speak-up)
+can train one rank-one output adapter for Bolt. The map follows its live
+operations and Reply reads the verified result. Only an eligible, measured
+improvement can reach the optional decision. A positive choice still
+requires an idle conversation, permission, a quiet window and an available
+daily allowance. The adapter never enters general chat or tool calls.
+
+Both Orb builds passed 736 tests in 83 suites and four scenario dry runs
+each. The installed timer ran the 56-example training set and compared
+both settings on the same 28 synthetic examples from two other subjects.
+Bolt matched 14 targets with the adapter off and 28 with it on, including
+all eight quiet decisions. The worker retained the adapter. The renderer
+showed preparation, example processing, fitting and evaluation. Three
+Reply queries returned the same training record.
+
+Remaining truthful gap:
+
+The labels are a starting preference for sharing practice gains. This small
+test measures agreement on those scenarios. It does not measure user
+satisfaction or general conversational skill. The base checkpoints stay
+unchanged. The trained weights and individual records remain local.
+
 ### 2026-12-18 19:29Z - Follow active work on the map and compact Orb
 
 Roadmap area:

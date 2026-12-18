@@ -94,7 +94,7 @@ os.execv(sys.argv[2], sys.argv[2:])
 """
 
 
-def _spawn(key, path, address):
+def _spawn(key, path, address, *, embeddings=False, adapter=None):
     info = _ENGINE.lstat()
     if (
         not stat.S_ISREG(info.st_mode)
@@ -141,6 +141,15 @@ def _spawn(key, path, address):
         "--alias",
         MODEL_IDS[key],
     ]
+    if embeddings:
+        args += ["--embedding", "--pooling", "last", "--embd-normalize", "-1"]
+    if adapter is not None:
+        if key != "bolt" or embeddings or type(adapter) is not bytes or not 0 < len(adapter) <= 1048576:
+            raise PrivateUnavailable("Invalid local adapter.")
+        layer = address.parent / "timing.gguf"
+        with layer.open("xb") as stream:
+            stream.write(adapter)
+        args += ["--lora", str(layer), "--lora-init-without-apply"]
     if key == "flash":
         args += ["--lazy-mode", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
     env = {
@@ -214,7 +223,7 @@ class PrivateModel:
                     raise PrivateUnavailable("The local turn expired.")
                 root = stack.enter_context(tempfile.TemporaryDirectory(prefix="francis-", dir=_RUN))
                 self._address = Path(root) / "model.sock"
-                self._proc = _spawn(self.key, path, self._address)
+                self._proc = self._launch(path)
                 stack.callback(_stop, self._proc)
                 # A denied lease or failed launch must never appear as a live load.
                 with self._loading():
@@ -223,6 +232,9 @@ class PrivateModel:
                 return self
         except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError):
             raise PrivateUnavailable("Could not start the private local model.") from None
+
+    def _launch(self, path):
+        return _spawn(self.key, path, self._address)
 
     def __exit__(self, *exc):
         stack, self._stack = self._stack, None
