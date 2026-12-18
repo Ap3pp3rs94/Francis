@@ -421,13 +421,17 @@ def _arguments(raw):
     return value
 
 
-def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversation=True):
+def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversation=True, synthetic=False):
     body = companion.bubble_body(text)
     _ok(body and text.startswith(companion.BUBBLE))
     choice = choice or models.Choice("bolt", False)
     provider = "Hermes-llama.cpp-local" if managed else "llama.cpp-local"
     info = dict(provider=provider, model=choice.model_id)
-    msg = adapter.prepare_turn(text, info, frozenset(PREFIX + k for k in tools), extra)
+    if synthetic:
+        _ok(not tools and not extra and not conversation)
+        msg = companion.compose(body, info, frozenset(), None)
+    else:
+        msg = adapter.prepare_turn(text, info, frozenset(PREFIX + k for k in tools), extra)
     before, sep, suffix = msg["api_text"].partition(companion._SPLIT)
     _ok(sep and suffix == body)
     before = before.replace(PREFIX, "")
@@ -469,6 +473,8 @@ def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversat
             "Never infer the current selection or active work from earlier messages."
         )
         if not STOP.exists():
+            if choice.automatic and any(continuity._CORRECTION.search(q) for q, _ in history):
+                system += life.practice.guidance(choice.key)
             context = map_notice.grounding(
                 HERE / "runtime/conversation", STOP.parents[1] / "overlay-galaxy-status.json"
             )

@@ -10,6 +10,7 @@ import time
 import francis_life_state as state
 import francis_journal_work as work
 import francis_models as models
+import francis_practice as practice
 import francis_private_model as pm
 import francis_routes as routes
 from francis_warm import STOP
@@ -20,7 +21,8 @@ _COMMAND = re.compile(
     re.I,
 )
 _ASK = re.compile(
-    r"(?:what (?:have you learned|did you learn)|how (?:was|is) your day|what (?:did you do|have you done)(?: today| while i was away)?|"
+    r"(?:what (?:have you learned|did you learn)(?: overnight| last night)?|"
+    r"how (?:was|is) your day|what (?:did you do|have you done)(?: today| while i was away)?|"
     r"(?:show me|what(?:'s| is) in|tell me about) your (?:life|(?:life )?journal)|"
     r"what (?:time|day) is it (?:for you|on your review clock)|what are you considering)[.!?]?",
     re.I,
@@ -437,8 +439,12 @@ def handle(text):
             return work.archive.summary()
         if command in ("learning", "learning forget") or "learn" in text.lower():
             if command == "learning forget":
-                return routes.forget()
-            return "\n".join([routes.summary(), *lessons()])
+                cleared = practice.forget()
+                return routes.forget() + (" I cleared my correction lesson." if cleared else "")
+            lesson = practice.summary()
+            if re.search(r"\b(?:overnight|last night)\b", text, re.I):
+                return lesson or "I have no overnight correction lesson on record."
+            return "\n".join(filter(None, [lesson, routes.summary(), *lessons()]))
         if command != "start" and not state.read():
             return "My journal is not running. Use /life start to enable reviews of recorded work."
         if command in ("pause", "resume", "start", "next", "forget", "work on", "work off"):

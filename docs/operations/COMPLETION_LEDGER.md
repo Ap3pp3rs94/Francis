@@ -130,6 +130,20 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-17 - Optional overnight correction practice
+
+The [local lesson](../../apps/dgx_orb/self-direction.md#overnight-correction-practice)
+compares two fixed ways to preserve corrections across model switches. Each
+engine must gain at least one correct detail on separate examples and retain
+every previously correct detail on both sets before a method can affect Auto
+chat. The worker records scores locally and can deliver one morning report
+in Reply. Installing the source leaves practice off.
+
+Offline checks covered interruption, selection, per-field comparisons, manual
+overrides, private storage, expiry and duplicate delivery. Both local models
+completed an initial practice round with the live activity feed. This establishes
+that the lesson runs. Improvement on fresh conversations remains unverified.
+
 ### 2026-12-17 - Live connections, private work and local feedback
 
 [Live activity and Life journal](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)

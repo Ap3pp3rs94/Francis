@@ -21,7 +21,7 @@ BUDGET = 120
 _PYTHON = "/usr/bin/python3"
 
 
-def _available(now):
+def _available(now, *, checking_model=False):
     try:
         STOP.lstat()  # Even a dangling pause marker means stop.
     except FileNotFoundError:
@@ -34,7 +34,7 @@ def _available(now):
     stamp = status.get("activity_last_refresh_mono")
     if type(stamp) not in (int, float) or not 0 <= now - stamp <= 6:
         return False
-    return not any(row["live"] for row in activity.read())
+    return not any(row["live"] and not (checking_model and row["lane"] == "model") for row in activity.read())
 
 
 def _environment():

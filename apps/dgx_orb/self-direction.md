@@ -71,7 +71,8 @@ Ask **“What time is it?”** for the local clock on the Spark. It also supplie
 | `/life time` | Compare the local and review clocks |
 | `/life work on`, `/life work off` or `/life work` | Enable private work, stop it or read the results |
 | `/life learning` or “What did you learn?” | See retained lessons and measured automatic preload outcomes |
-| `/life learning forget` | Clear the local preload samples |
+| “What did you learn overnight?” | See the dated correction lesson and the results available so far |
+| `/life learning forget` | Clear the local preload samples and correction lesson, including any selected method |
 | `/life archive` | Recheck the encrypted copy of the latest saved brief |
 | `/life next` | Request an earlier review if there’s new evidence |
 | `/life pause` or `/life resume` | Freeze or continue the review clock and background work |
@@ -86,6 +87,16 @@ The worker uses Qwen in automatic mode and respects manual model selection. All 
 With private work enabled, a fresh review can reuse a verified finding on the same subject. It compares the proposed question and check against the previous ones. When ordinary chat context is enabled, a relevant ATOM question can use a bounded historical finding across model switches. A past observation cannot establish present availability.
 
 The automatic preload predictor keeps up to 64 local timing samples and hashed turn references. It checks that both turns remain complete and adjacent in the same Reply session within two minutes. Three or more matching transitions with at least three quarters of the recent votes can change whether the alternate model is prepared. A manual selection still wins. The measurements cover preparation and prediction matches. They cannot by themselves establish a speed improvement.
+
+### Overnight correction practice
+
+An optional one-night lesson tests whether Francis keeps the rest of a plan intact after a correction. Both Qwen and Bolt receive the same fictional exchanges through Reply’s history selector, including synthetic model switches. The exercises use no personal messages, tools or live desktop context. Each answer has two exact checks, one for the new value and one for a detail that should stay unchanged.
+
+Francis measures the original approach, then compares two fixed instructions on six examples. One limits corrections to the subject and field that changed. The other traces each value to its latest confirmation. He picks a candidate before testing it on six different examples. For each model, the candidate must preserve every previously correct detail in both sets and improve the fresh result. Only then can the instruction guide ordinary Auto replies with a correction in their selected history. Model weights, manual selection and tool access stay unchanged.
+
+The [worker](candidate/francis_practice_worker.py) accepts `--enroll YYYY-MM-DD` with the local date of the morning report. A separate dated user timer must call `--tick` every ten minutes from 10 PM the prior evening until 8:50 AM. Installing the files alone schedules nothing. Each tick runs at most one round. Practice needs an active journal, enabled private work, Auto mode, an idle Orb, enough memory and enabled chat context. It respects pause, stop, mute, snooze and quiet hours. Sending a message takes priority. Incomplete rounds earn no scores.
+
+From 7 AM until 9 AM, a quiet tick can post one local Reply summary, including any unfinished tests. The private record holds the date, per-field scores and delivery flag. Clearing the lesson also stops further attempts. A delivered message remains in Reply. Results cover these exercises only.
 
 ## Independent judgment
 
