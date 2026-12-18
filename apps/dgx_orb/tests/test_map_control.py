@@ -151,7 +151,10 @@ class ClickControl(unittest.TestCase):
         self.assertEqual(self.hive.paint.call_count, 3)
 
     def test_older_renderer_keeps_its_existing_paint_path(self):
-        for old in (SimpleNamespace(), SimpleNamespace(enable_live_overlay=Mock(), live_activity=None)):
+        for old in (
+            SimpleNamespace(),
+            SimpleNamespace(enable_live_overlay=Mock(), live_activity=None),
+        ):
             self.renderer.module = old
             *_, poll, draw = self.serve()
             self.renderer.refresh.return_value = True
@@ -186,7 +189,15 @@ class ClickControl(unittest.TestCase):
         unknown = SimpleNamespace(key="francis-activity-lane-external")
         self.scene["nodes"].extend([lane, lane, unknown])
         event = self.open_inspector()
-        for key in (None, [], "other", unknown.key, self.node.key, lane.key, "francis-activity-lane-model"):
+        for key in (
+            None,
+            [],
+            "other",
+            unknown.key,
+            self.node.key,
+            lane.key,
+            "francis-activity-lane-model",
+        ):
             self.module.activity_target.return_value = key
             self.assertTrue(self.click(event))
         self.scene["nodes"].remove(lane)
@@ -267,18 +278,173 @@ class ClickControl(unittest.TestCase):
         self.assertNotIn("activity", self.controls())
 
 
+CAP_HOST = (
+    HOST.replace(
+        "    def click(e):",
+        """    def paint_cap_control(cr):
+        text="Domains" if field["cap_domain"] else "System map" if field["cap_mode"] else "Capabilities"
+        console.button(cr,cap_rect(),"back" if field["cap_mode"] else "cap",text,flat=True)
+
+    def click(e):""",
+    )
+    .replace(
+        '        return "map"',
+        """        if not field["immersive"]:
+            if e.key == "toggle":
+                if field["cap_domain"]:return change_cap_view(True)
+                return change_cap_view(not field["cap_mode"])
+        key = e.key
+        if shown_scene.get("cap_mode") and key.startswith("capdomain-"):
+            return change_cap_view(True,key.removeprefix("capdomain-"))
+        return "map" """,
+    )
+    .replace("    return extra_controls,", "    return paint_cap_control, extra_controls,")
+    .replace('detail="pending")', 'detail="pending")\n        return True')
+    .replace(
+        "            return full_redraw",
+        """            return full_redraw
+        return {
+            'activity_inspector_open': field['detail'] is not None,
+            'capability_catalog': {},
+        }""",
+    )
+)
+
+
+class CapabilityFocus(unittest.TestCase):
+    def setUp(self):
+        self.scene = dict(
+            nodes=[],
+            hit_keys=set(),
+            xy={},
+            key=("r",) * 7 + (False, None),
+            shift=(11, 5),
+        )
+        self.field = dict(
+            open=True,
+            immersive=False,
+            cap_mode=False,
+            cap_domain=None,
+            selected="keep",
+            detail=None,
+            trace="trace",
+            paused=True,
+            added=frozenset(),
+            pan=(27, 16),
+            zoom=1.5,
+            pose=(1.4, 0.2),
+            eye=(1.0, 2.0, 3.0),
+        )
+        self.host = Mock()
+        self.host.get_allocated_width.return_value = 1680
+        self.host.get_allocated_height.return_value = 1050
+        self.console = Mock()
+        self.module = SimpleNamespace(
+            live_activity=Mock(),
+            enable_live_overlay=Mock(),
+            inspector_rect=lambda *_: (1300, 220, 320, 400),
+        )
+        self.hive = Mock()
+        self.select = Mock()
+        self.current = Mock(return_value=True)
+        self.snapshot = []
+        env = dict(
+            field=self.field,
+            window=self.host,
+            ROOT=Path("synthetic"),
+            FieldReloader=lambda _: SimpleNamespace(module=self.module, check=False),
+            console=self.console,
+            hive=self.hive,
+            cap_rect=lambda: BOX,
+            toolbar={},
+            close=BOX,
+            shown_scene=self.scene,
+            current_map_shown=self.current,
+            search_panel=[None],
+            cached_snapshot=(self.snapshot, {}),
+            select=self.select,
+            source_reference_matches=lambda n, k, s: n.key == k and n.source == s,
+            change_cap_view=Mock(side_effect=AssertionError("Should not replace live map")),
+        )
+        exec(attach_control.integrate(CAP_HOST), env)
+        self.paint, _, _, _, self.click, self.poll, self.draw = env["serve"]()
+
+    def tap(self, key):
+        return self.click(SimpleNamespace(button=1, x=33, y=22, key=key))
+
+    def test_focus_changes_only_live_highlights_and_preserves_source_and_camera(self):
+        self.field["detail"] = ("Keep", ["current source"])
+        before = dict(self.field)
+        for focused in (True, False):
+            self.assertTrue(self.tap("toggle"))
+            self.assertEqual(self.field, dict(before, cap_focus=focused))
+            self.assertIs(self.poll()["capability_focus"], focused)
+            self.paint(None)
+            self.console.button.assert_called_with(None, BOX, "cap", "Capabilities", active=focused, flat=not focused)
+            self.draw(None, 1680, 1050, self.scene, (11, 5))
+            args = self.module.live_activity.call_args.args
+            self.assertEqual(args[4:], ((11, 5), "keep"))
+            self.assertEqual(args[3].get("cap_focus", False), focused)
+            self.assertIs(args[3]["xy"], self.scene["xy"])
+            self.assertNotIn("cap_focus", self.scene)
+            self.assertIs(self.hive.paint.call_args.args[3], self.scene)
+        self.assertEqual(self.host.queue_draw.call_count, 2)
+
+    def test_domain_opens_only_displayed_children_and_validates_again_at_selection(
+        self,
+    ):
+        for key in ("capdomain-tools", "capdomain-@local", "capdomain-@desktop"):
+            self.field.update(detail=None, cap_focus=False)
+            self.console.reset_mock()
+            self.select.reset_mock()
+            leaf = SimpleNamespace(key="one", parent=key, source="record")
+            other = SimpleNamespace(key="other", parent="elsewhere", source=None)
+            fading = SimpleNamespace(key="fading", parent=key, source=None)
+            self.scene.update(nodes=[leaf, other, fading], hit_keys={key, "one", "other"})
+            self.snapshot[:] = self.scene["nodes"]
+            self.assertEqual(self.tap(key), "map")
+            self.tap("toggle")
+            self.assertTrue(self.tap(key))
+            self.console.open_search.assert_called_once()
+            _, rows, choose, _ = self.console.open_search.call_args.args
+            self.assertEqual(rows, (leaf,))
+            self.select.assert_not_called()
+            self.snapshot[0] = SimpleNamespace(key="one", parent="elsewhere", source="record")
+            self.assertFalse(choose(leaf))
+            self.snapshot[0] = SimpleNamespace(key="one", parent=key, source="other record")
+            self.assertFalse(choose(leaf))
+            self.snapshot[0] = leaf
+            self.assertTrue(choose(leaf))
+            self.select.assert_called_once_with(leaf)
+            self.assertEqual(self.field["selected"], "one")
+
+    def test_refuse_conflicting_or_missing_capability_controls(self):
+        with self.assertRaises(ValueError):
+            attach_control.unify_capabilities(attach_control.integrate(CAP_HOST))
+        with self.assertRaises(ValueError):
+            attach_control.integrate(
+                CAP_HOST.replace('return change_cap_view(not field["cap_mode"])', "return switch()")
+            )
+
+
 class GuardedStaging(unittest.TestCase):
     def test_reject_duplicate_modified_or_missing_hooks(self):
         for source in (
             attach_control.integrate(HOST),
             HOST.replace("return visible", "return alternate"),
             HOST.replace("def find_on_map", "def other"),
-            HOST.replace("    def paint_extras", "    def paint_extras(): pass\n    def paint_extras"),
+            HOST.replace(
+                "    def paint_extras",
+                "    def paint_extras(): pass\n    def paint_extras",
+            ),
             HOST.replace("return controls", "return controls\n        return controls", 1),
             HOST.replace('if name=="inspect":', 'if name=="other":'),
             HOST.replace("inspector_scroll_limit", "other_limit"),
             HOST.replace('if field["detail"]:', "if True:"),
-            HOST.replace("                return True\n        return", "                return False\n        return"),
+            HOST.replace(
+                "                return True\n        return",
+                "                return False\n        return",
+            ),
             HOST + "activity_target = None\n",
             HOST.replace("renderer.refresh()", "renderer.reset()"),
             HOST.replace("def draw(", "def other("),

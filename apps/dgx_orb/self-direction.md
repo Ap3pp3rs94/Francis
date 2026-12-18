@@ -13,6 +13,10 @@ Start in Reply with **“What are you trying to accomplish?”** Francis can cho
 
 ## Live activity on the map
 
+The map names the current capability in the activity strip. A mint ring and line mark the running node when it is in view. **Live activity → All** lists simultaneous calls and work phases. Open **Capabilities** to highlight the groups in blue. Select a blue ring to browse that group in Find. Toggle the button again to remove the blue highlights. The camera, selection and live updates stay on the main graph.
+
+Local actions such as **Local inference**, **Inspect browser** and **Nightly practice** have their own nodes. The map uses short-lived call IDs and specific live worker phases. A registered capability needs an exact matching call signal. A listing, an earlier success or a generic tool phase cannot light it. Calls shorter than a refresh may pass between readings. Markers carry no arguments, answers or conversation text.
+
 The two moons on the main map are **Live activity** and **Life journal**. They follow the map clock. Pause holds their positions while status readings continue. Select a moon to inspect it. The compact Orb carries the same active steps across a view change. A phase change shifts its mark once. The mark clears when the step ends or the reading expires.
 
 **Green** follows a current connection. **Amber** briefly highlights a newly observed link, including a private brief joining the journal. A new link can represent a recorded event, a declared relationship or a shared topic. It establishes no execution or causal relationship. The first complete reading establishes a baseline. Changing the camera, reopening a view or refreshing a heartbeat never creates a new link. Where space allows, the Connections panel names the active and new paths and shows rollout status. The underlying graph continues to show paths when the panel would cover controls.

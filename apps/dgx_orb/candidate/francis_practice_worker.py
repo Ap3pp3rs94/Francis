@@ -16,6 +16,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(_HERE.parent))
 
 import francis_activity as activity  # noqa: E402
+import francis_capabilities as capabilities  # noqa: E402
 from francis_initiative import Initiative, _quiet  # noqa: E402
 import francis_life_state as state  # noqa: E402
 import francis_life_worker as watcher  # noqa: E402
@@ -177,7 +178,7 @@ def _batch(engine, step, *, recurring=False):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     try:
         activity.emit("model", "preparing", engine=engine)
-        with pm.PrivateModel(engine, deadline) as model:
+        with capabilities.running("local.nightly"), pm.PrivateModel(engine, deadline) as model:
             activity.emit("model", _PHASE[step], engine=engine)
             model.reuse_prefix = True
             bits = _test(model, engine, step, data["scores"][engine], deadline, data)
@@ -237,7 +238,8 @@ def _post(data):
         if not db.execute(
             "SELECT 1 FROM message WHERE author='Francis' AND reply_to IS NULL AND body=? LIMIT 1", (message,)
         ).fetchone():
-            inbox._append(db, "Francis", message)
+            with capabilities.running("local.post_report"):
+                inbox._append(db, "Francis", message)
     data["posted"] = True
     return True
 

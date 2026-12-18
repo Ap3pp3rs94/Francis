@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 LIMIT = 262144  # FieldReloader's source limit, in bytes
 SUPPORT = (
     HERE.parent / "candidate" / "francis_activity.py",
+    HERE.parent / "candidate" / "francis_capabilities.py",
     HERE.parent / "candidate" / "francis_focus.py",
     HERE.parent / "candidate" / "francis_chat_state.py",
     HERE.parent / "candidate" / "francis_direction.py",
@@ -28,6 +29,7 @@ SUPPORT = (
     HERE / "francis_synapses.py",
     HERE / "francis_overview.py",
     HERE / "francis_life_view.py",
+    HERE / "francis_capability_view.py",
 )
 
 # Each anchor must be an entire, direct statement in its original scope.

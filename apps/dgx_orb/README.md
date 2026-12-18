@@ -16,6 +16,8 @@ This runs isolated tests and scenario dry runs with a disposable home. The [rele
 
 ## Activity map integration
 
+The main graph shows the [capability in use](self-direction.md#live-activity-on-the-map) automatically. **Capabilities** highlights groups in place. Choose a blue ring to browse its members or open **Live activity** for concurrent work.
+
 The [Orb and map](self-direction.md#live-activity-on-the-map) respond to local work while visible. From `apps/dgx_orb`, use the [attachment helper](map/attach.py) with an unmodified copy of the compatible Linux Orb renderer. For an upgrade, start from the backup made before adding map activity.
 
 ```sh
@@ -24,11 +26,13 @@ The [Orb and map](self-direction.md#live-activity-on-the-map) respond to local w
 
 The helper checks the renderer structure and stages the renderer and its support modules in a new private folder. It refuses ambiguous or repeated hooks. Back up the originals and verify the staged files with the host loader. Install all support modules beside the renderer first, then replace `activity_field.py` atomically. Install the matching Reply candidate modules as a set. The running conversation window needs a relaunch to pick up the chat and status changes. Open **Find → Live activity** on the main map.
 
-For the live graph overlay, clickable strip and six inspector tabs, stage the original, unmodified shell separately using the [shell helper](map/attach_control.py). A renderer-only installation updates graph highlights on the slower graph snapshot clock and supports navigation through Find.
+For live capability names, the clickable strip and six inspector tabs, stage the original, unmodified shell separately using the [shell helper](map/attach_control.py). A renderer-only installation supports navigation through Find and updates lane highlights on the slower graph snapshot clock.
 
 ```sh
 /usr/bin/python3 -IB map/attach_control.py /path/to/linux_orb_galaxy.py ~/francis-map-controls
 ```
+
+For a customized bridge, each copy of `francis_capabilities.py` can have an identical adjacent `francis_capability_tools.json`. This optional, owner-only file (mode `0600`) holds a JSON array of additional `orb_` names from the local bridge. Keep it outside the repository. The file supplies display labels only. The bridge still decides which tools are available and permitted.
 
 Keep both staging folders private. The original files can include local settings. Back up, review and install the staged shell separately. Relaunch the Orb normally to load shell changes and any previously imported dependencies. Neither helper starts or stops a process.
 

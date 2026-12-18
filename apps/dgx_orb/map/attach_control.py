@@ -84,6 +84,113 @@ TABS = """                target = getattr(renderer.module, "activity_target", N
                             find_on_map(matches[0])"""
 
 
+DOMAIN_SEARCH = """    def _open_capabilities(domain):
+        # Work from the same presented graph as Find. A live refresh may
+        # remove or reassign an item while the user is browsing the list.
+        def members():
+            if (not current_map_shown() or field.get("late") or field.get("snapshot_error")
+                    or not cached_snapshot):
+                return ()
+            visible = shown_scene.get("hit_keys", ())
+            if domain not in visible:
+                return ()
+            live = {node.key: node for node in cached_snapshot[0]}
+            return tuple(n for n in shown_scene.get("nodes", ())
+                         if n.parent == domain and n.key in visible and n.key in live
+                         and live[n.key].parent == domain
+                         and source_reference_matches(live[n.key], n.key, n.source))
+
+        def inspect(node):
+            if any(n.key == node.key and n.source == node.source for n in members()):
+                return find_on_map(node)
+            return False
+
+        rows = members()
+        if not rows:
+            return True
+        if search_panel[0] is not None:
+            search_panel[0].destroy()
+        panel = console.open_search(window, rows, inspect, field["added"])
+        search_panel[0] = panel
+        panel.connect("destroy", lambda *_: search_panel.__setitem__(0, None))
+        return True
+"""
+
+
+def unify_capabilities(text: str) -> str:
+    """Use the existing capability control as a live highlight in an integrated shell."""
+    if "cap_focus" in text or "_open_capabilities" in text:
+        raise ValueError("Conflicting capability controls.")
+    module = ast.parse(text)
+    lines = text.split("\n")
+
+    def function(scope, name):
+        hits = [s for s in scope.body if isinstance(s, ast.FunctionDef) and s.name == name]
+        if len(hits) != 1:
+            raise ValueError(f"Expected one host function named {name}.")
+        return hits[0]
+
+    host = function(module, "serve")
+    click = function(host, "click")
+    painter = function(host, "paint_cap_control")
+    overlay = function(host, "_paint_activity_overlay")
+    function(host, "find_on_map")
+
+    def patch(scope, anchor, replacement):
+        original = anchor.split("\n")
+        matches = [i for i, line in enumerate(lines) if line == original[0]]
+        if len(matches) != 1:
+            raise ValueError(f"Missing or ambiguous capability control in {scope.name}.")
+        i = matches[0]
+        if (
+            not (scope.lineno <= i and i + len(original) <= scope.end_lineno)
+            or lines[i : i + len(original)] != original
+        ):
+            raise ValueError(f"Unexpected capability control in {scope.name}.")
+        # Keep original line numbers valid for the remaining anchor checks.
+        lines[i : i + len(original)] = [replacement] + [""] * (len(original) - 1)
+
+    paint = '        paint(cr, w, h, frame, shift, field["selected"])'
+    patch(
+        overlay,
+        paint,
+        '        if field.get("cap_focus"):\n            frame = dict(frame, cap_focus=True)\n' + paint,
+    )
+    patch(
+        painter,
+        '        text="Domains" if field["cap_domain"] else "System map" if field["cap_mode"] else "Capabilities"\n'
+        '        console.button(cr,cap_rect(),"back" if field["cap_mode"] else "cap",text,flat=True)',
+        '        active = bool(field.get("cap_focus"))\n'
+        '        console.button(cr, cap_rect(), "cap", "Capabilities", active=active, flat=not active)',
+    )
+    patch(
+        click,
+        '                if field["cap_domain"]:return change_cap_view(True)\n'
+        '                return change_cap_view(not field["cap_mode"])',
+        '                field["cap_focus"] = not field.get("cap_focus", False)\n'
+        "                window.queue_draw()\n"
+        "                return True",
+    )
+    patch(
+        click,
+        '        if shown_scene.get("cap_mode") and key.startswith("capdomain-"):\n'
+        '            return change_cap_view(True,key.removeprefix("capdomain-"))',
+        '        if field.get("cap_focus") and key.startswith("capdomain-"):\n'
+        "            return _open_capabilities(key)",
+    )
+    if "'capability_catalog':" in text:
+        status = "            'activity_inspector_open': field['detail'] is not None,"
+        patch(
+            function(host, "poll"),
+            status,
+            status + "\n            'capability_focus':bool(field.get('cap_focus')),",
+        )
+    lines[painter.lineno - 1] = DOMAIN_SEARCH + "\n" + lines[painter.lineno - 1]
+    result = "\n".join(lines)
+    compile(result, "linux_orb_galaxy.py", "exec")
+    return result
+
+
 def integrate(text: str) -> str:
     """Patch a known host layout without executing any supplied code."""
     if any(
@@ -128,7 +235,10 @@ def integrate(text: str) -> str:
     paint = function(host, "paint_extras")
     handler = function(host, "handle_extra_control")
     click = function(host, "click")
-    returns = sorted((node for node in ast.walk(controls) if isinstance(node, ast.Return)), key=lambda n: n.lineno)
+    returns = sorted(
+        (node for node in ast.walk(controls) if isinstance(node, ast.Return)),
+        key=lambda n: n.lineno,
+    )
     inspect = [
         s for s in handler.body if isinstance(s, ast.If) and lines[s.lineno - 1] == '        if name=="inspect":'
     ]
@@ -161,14 +271,24 @@ def integrate(text: str) -> str:
         statement(draw, ast.Expr, hive, overlay + "\n" + hive)
     signature = "    def extra_controls():"
     replace(controls, signature, CONTROL + "\n" + signature)
-    replace(returns[0], "            return visible", "            return _activity_controls(visible, buttons)")
-    replace(returns[1], "        return controls", "        return _activity_controls(controls, buttons)")
+    replace(
+        returns[0],
+        "            return visible",
+        "            return _activity_controls(visible, buttons)",
+    )
+    replace(
+        returns[1],
+        "        return controls",
+        "        return _activity_controls(controls, buttons)",
+    )
     collect = "        controls=extra_controls()"
     replace(paint.body[0], collect, collect + '\n        controls.pop("activity", None)')
     action = '        if name=="inspect":'
     replace(inspect[0], action, ACTION + "\n" + action)
     replace(regions[0], inside, inside + "\n" + TABS)
     result = "\n".join(lines)
+    if "paint_cap_control" in text or "change_cap_view" in text:
+        return unify_capabilities(result)
     compile(result, "linux_orb_galaxy.py", "exec")
     return result
 
@@ -182,7 +302,12 @@ def stage(source: Path, destination: Path) -> None:
         info = os.fstat(folder)
         if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
             raise ValueError("Expected a private folder owned by the current user.")
-        fd = os.open("linux_orb_galaxy.py", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=folder)
+        fd = os.open(
+            "linux_orb_galaxy.py",
+            os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+            0o600,
+            dir_fd=folder,
+        )
         with os.fdopen(fd, "wb") as output:
             output.write(payload)
     finally:

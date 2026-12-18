@@ -202,6 +202,8 @@ class Feed(panel.Feed):
         if rows:
             label = strip._line(rows[0])
             note = strip._elapsed(rows[0]["age"]) if len(rows) == 1 else f"{len(rows)} active"
+        if caption := getattr(self, "capability_caption", None):
+            code, label, note = caption
         x, y, width, _ = box
         color = graph.tint(code)
         c.save()
@@ -212,7 +214,7 @@ class Feed(panel.Feed):
             ui.ink(c, ui.SILVER, 0.26)
             c.set_line_width(1)
             ui.line(c, (x + 94.5, y + 9), (x + 94.5, y + 27))
-            trailing = 78 if width >= 380 else 10
+            trailing = 78 if width >= 380 and note else 10
             if width >= 465:
                 active = {r["lane"] for r in rows}
                 for i, lane in enumerate(TABS):
@@ -276,6 +278,7 @@ class Feed(panel.Feed):
                 selected = selected[0]
         cx, cy = xy.get("francis", (w / 2, h / 2))[:2]
         blocked = [(cx - 43, cy - 44, cx + 43, cy + 61), (0, 0, w, 120), (0, h - 75, w, h), *self.blocked(w, h)]
+        blocked.extend(getattr(self, "_cap_boxes", ()))
         if w >= 1560:
             blocked.extend(((0, 132, 354, h - 92), (w - 428, 128, w, h - 92)))
         points = list(xy.values())

@@ -12,6 +12,7 @@ import francis_live_panel as panel
 import francis_overview as overview
 import francis_synapses as synapses
 import francis_work_map as work
+import francis_capability_view as capview
 
 
 KEY = "francis-life"
@@ -320,15 +321,31 @@ class Feed(synapses.Feed):
         self._shown = None
         self._damage = None
         self._selected = False
+        self._catalog = (None, {})
+        self._calls = (None, ())
+        self.capability_caption = None
         self.watch = (state.ROOT, delivery.ROOT)
 
     def observe(self, nodes, relationships):
-        self.connections.observe(nodes, relationships, time.monotonic())
+        now = time.monotonic()
+        self.connections.observe(nodes, relationships, now)
+        self._catalog = now, capview.index(nodes)
+
+    def _cap_edges(self, now, rows, current):
+        stamp, registry = self._catalog
+        if stamp is None or not 0 <= now - stamp <= overview.FRESH:
+            return ()
+        seen, keys = self._calls
+        if seen is None or not 0 <= now - seen <= 1:
+            keys = ()
+        return capview.active(registry, keys, rows, current)
 
     def _paths(self, now):
         current, _ = self._reading()
         rows, _, stale = self._current()
-        return overview.reading(self.connections, rows, current, now), stale, current
+        active, new, late = overview.reading(self.connections, rows, current, now)
+        edges = self._cap_edges(now, rows, current)
+        return ((*edges, *active), new, late), stale, current
 
     def compact(self, c, width, height):
         super().compact(c, width, height)
@@ -354,6 +371,7 @@ class Feed(synapses.Feed):
     def _refresh(self):
         super()._refresh()
         started = time.monotonic()
+        calls = capview.calls.read()
         current = _read()
         with self._publish:
             stamp, previous, onset = self._life
@@ -368,6 +386,7 @@ class Feed(synapses.Feed):
                 onset = started
             elif not previous or current.signals != previous.signals:
                 onset = None
+            self._calls = started, calls
             self._life = started, current, onset
 
     def _reading(self):
@@ -380,7 +399,11 @@ class Feed(synapses.Feed):
 
     def nodes(self, node):
         # The only structural change is a real retained brief appearing or disappearing.
-        nodes = [*super().nodes(node), node(KEY, "francis", TITLE, "Recorded events, plans and results", "surface")]
+        nodes = [
+            *super().nodes(node),
+            *capview.local_nodes(node),
+            node(KEY, "francis", TITLE, "Recorded events, plans and results", "surface"),
+        ]
         current, _ = self._reading()
         if current:
             for key, title, stamp, _, _ in current.briefs:
@@ -400,6 +423,14 @@ class Feed(synapses.Feed):
 
     def _details(self, lane):
         view, active = super()._details(lane)
+        if lane is None:
+            edges = self._cap_edges(time.monotonic(), self._current()[0], self._reading()[0])
+            if edges:
+                items = (panel.Line("section", "ACTIVE CAPABILITIES", "", "MINT"),)
+                for edge in edges:
+                    items += (panel.Line("headline", edge.title, "", "MINT"), panel.Line("body", edge.detail))
+                view = replace(view, items=(*items, *(view.items if active else ())))
+                active = True
         if lane is None and (current := self._reading()[0]):
             items = view.items if active or not current.active else ()
             view = replace(view, items=(*items, *current.summary))
@@ -464,11 +495,15 @@ class Feed(synapses.Feed):
 
         now = time.monotonic()
         self._shown = (w, h, *self._paths(now))
+        paths, stale = self._shown[2:4]
+        caps = tuple(edge for edge in paths[0] if edge.kind == "capability")
+        self.capability_caption = capview.caption(caps, frame.get("cap_focus") and not paths[0] and not stale)
         self._selected = bool(selected)
         if self._damage is None:
             self._damage = self._shown[2:]
         self.motion.sample(self._shown[2], now)
         overview.draw(c, w, h, frame, shift, synapses._point, self._shown[2], selected, now)
+        self._cap_boxes = capview.draw(c, ui, w, h, frame, shift, selected, caps, self.blocked(w, h)) or ()
         if current:
             overview.brief_links(c, w, h, frame, shift, synapses._point, current.briefs)
         super().present(c, w, h, frame, shift, selected, ui, factory)
@@ -503,6 +538,7 @@ class Feed(synapses.Feed):
 
     def _leave(self):
         super()._leave()
+        self.capability_caption = None
         self._shown = None
         self._damage = None
         self._life_areas = ()
@@ -521,7 +557,9 @@ class Feed(synapses.Feed):
                 self._damage = paths, late, current
                 if area := overview.rect(w, h, self._selected):
                     window.queue_draw_area(*area)
-                if old[1] != paths[1] or tuple((e.a, e.b) for e in paths[0]) != tuple((e.a, e.b) for e in old[0]):
+                if old[:2] != paths[:2]:
+                    if box := work.activity_rect(w, h):
+                        window.queue_draw_area(*box)
                     window.queue_draw_area(0, 120, w, max(1, h - 195))
         phase = current.signals if current and current.active else None
         changed = phase != self._life_phase

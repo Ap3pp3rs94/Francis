@@ -130,6 +130,17 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 - Live capabilities on the main Orb map
+
+The [main map](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)
+highlights capability groups in place and identifies running local calls and
+specific worker phases. Catalog use requires a current matching ID. Calls
+that finish between samples can go unseen. The public and customized builds
+each passed 565 checks and four scenario dry runs. Installed shell handlers
+passed control checks at six screen sizes. A real local reply in a disposable
+conversation showed preparation, inference and clearance on the renderer.
+The live map reopened after the supervised relaunch.
+
 ### 2026-12-18 - Nightly practice from daily feedback
 
 [Nightly practice](../../apps/dgx_orb/self-direction.md#nightly-practice)

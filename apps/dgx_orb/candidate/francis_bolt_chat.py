@@ -15,6 +15,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(HERE))
 
 import francis_activity as activity  # noqa: E402
+import francis_capabilities as capabilities  # noqa: E402
 import francis_bolt as bolt  # noqa: E402
 import orb_francis_chat as adapter  # noqa: E402
 import francis_companion as companion  # noqa: E402
@@ -605,9 +606,10 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
             return dict(status="complete", text=notice, orb_tools_completed=[])
         if brief is None and investigation is None:
             thread = direction.Thread()
-            history = continuity.recall(
-                HERE / "runtime/conversation/messages.sqlite3", input_id, body, history, thread=thread
-            )
+            with capabilities.running("local.recall"):
+                history = continuity.recall(
+                    HERE / "runtime/conversation/messages.sqlite3", input_id, body, history, thread=thread
+                )
             answer = thread.answer(body)
             if answer is not None:
                 return dict(status="complete", text=answer, orb_tools_completed=[])
@@ -616,7 +618,9 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
                 progress("browser" if task[0] == "open" else "response")
                 if task[0] != "private":
                     status.show("using_tool")
-                return dict(status="complete", text=public_web.answer(task, STOP.exists), orb_tools_completed=[])
+                key = {"private": None, "open": "local.browser_open"}.get(task[0], "local.public_lookup")
+                with capabilities.running(key):
+                    return dict(status="complete", text=public_web.answer(task, STOP.exists), orb_tools_completed=[])
             guide = _guide(body, history)
             if guide:
                 return dict(status="complete", text=guide, orb_tools_completed=[])
@@ -730,7 +734,8 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
             timeout = min(remaining(), 80)
             status.show("using_tool", choice.key)
             started = True
-            value = bridge.call(name, args, timeout=timeout)
+            with capabilities.running("local." + name):
+                value = bridge.call(name, args, timeout=timeout)
             _ok(type(value) in (dict, list))
             if type(value) is dict:
                 _ok(
@@ -774,7 +779,8 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
                 if purpose:
                     phase = "rethinking" if purpose == "rethink" else "planning"
                 status.show(phase, choice.key)
-                r = engine.generate(messages, max_tokens=960, temperature=0.15, timeout=remaining(), **params)
+                with capabilities.running("local.inference"):
+                    r = engine.generate(messages, max_tokens=960, temperature=0.15, timeout=remaining(), **params)
                 remaining()
                 row = r["choices"][0]
                 message = row["message"]

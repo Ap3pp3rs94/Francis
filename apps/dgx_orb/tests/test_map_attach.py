@@ -175,6 +175,8 @@ class PrivateStage(unittest.TestCase):
             {
                 "activity_field.py",
                 "francis_activity.py",
+                "francis_capabilities.py",
+                "francis_capability_view.py",
                 "francis_focus.py",
                 "francis_chat_state.py",
                 "francis_synapses.py",
