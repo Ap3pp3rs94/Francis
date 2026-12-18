@@ -99,9 +99,13 @@ The automatic preload predictor keeps up to 64 local timing samples and hashed t
 
 ### Ongoing practice and system checks
 
-Use `/life learning on` and then `/life learning always` with the local timer installed. While Francis is running, each two-minute check can start one six-example round in Auto. An active chat, pending question, private task, pause, mute, snooze or missing permission takes priority. A model must fit with memory to spare. Scheduled lessons get the first available slot. Quiet hours allow silent practice and delay messages.
+Use `/life learning on` and then `/life learning always` with the local timer installed. While Francis is running, each idle check can start one six-example round in Auto. An active chat, pending question, private task, pause, mute, snooze or missing permission takes priority. A message during practice interrupts the round. Completed rounds stay saved. A warm model reserved for Reply takes priority without counting as a practice failure. A model must fit with memory to spare. Scheduled lessons get the first available slot. Quiet hours allow silent practice and delay messages.
 
-Francis checks for retained corrections, repeated attempts and other difficulties, sets aside scheduled topics, and rotates skills between comparisons. Each cycle uses fresh versions of the exercises. It takes five completed rounds per model to compare two alternative instructions with the current approach on separate practice and assessment cases. Auto can use a winning instruction for that skill and model only if the new score improves without losing any previously correct detail. Model weights stay unchanged. The last 32 cycles are kept locally.
+Francis checks for retained corrections, repeated attempts and other difficulties, sets aside scheduled topics, and rotates skills between comparisons. Each cycle uses fresh versions of the exercises. It takes five completed rounds per model to compare two alternatives with the current approach on separate practice and assessment cases. Auto can use a winning instruction for that skill and model only if the new score improves without losing any previously correct detail. Model weights stay unchanged. The last 32 cycles are kept locally.
+
+A new cycle can build a procedure from three checks chosen for the kinds of details missed in the first six exercises. Francis compares it with the existing method and a control. If an extra instruction is already in use, the control omits it. The winner is chosen before the separate assessment. A simpler approach can retire an earlier instruction under the same scoring rule. Work already in progress finishes under its original rules. The method library uses reviewed steps for the six existing skills. New steps cannot grant tools or run code.
+
+Follow a skill from **Life journal** to its blue diamond and then its goal. Select the diamond for the observed result or select the goal for the next test. A clean first round still needs an independent check. A check mark means both models kept every detail on that comparison. A change calls for a later retest. Unresolved goals can move a skill up in the rotation. Each skill shows its latest recorded objective. Ask **“What are your learning goals?”** or use `/life goals` to hear the same evidence in Reply.
 
 Ask **“What are you learning right now?”** or open **Life journal** on the map. A saved round stays visible after its live link clears. Francis can send a verified change to Reply on a later idle check. The overnight report has its own schedule.
 
@@ -119,7 +123,7 @@ A one-day session checks how well Francis distinguishes an available capability 
 
 Open **Life journal → Knowing my capabilities** or ask **“What are you learning today?”** Each saved round represents six exercises. The map lists Qwen and Bolt separately and lights **Daytime practice** during an actual batch. A waiting session has no active link. Tonight’s choice has its own entry.
 
-With [the local timer installed](README.md#nightly-practice), a session can run between 7 AM and 5 PM on the requested local date. The timer checks every two minutes. Chat, pause, mute, model choice, memory limits and private work settings take priority. An interrupted round needs a fresh attempt. Passing methods can guide related Auto answers. The timer can deliver one private report that day after ten rounds or after the cutoff, subject to quiet hours. The report identifies incomplete comparisons. There is no automatic daytime enrollment tomorrow.
+With [the local timer installed](README.md#nightly-practice), a session can run between 7 AM and 5 PM on the requested local date. The timer checks again about 15 seconds after a worker exits, with a two-minute calendar fallback. Chat, pause, mute, model choice, memory limits and private work settings take priority. An interrupted round needs a fresh attempt. Passing methods can guide related Auto answers. The timer can deliver one private report that day after ten rounds or after the cutoff, subject to quiet hours. The report identifies incomplete comparisons. There is no automatic daytime enrollment tomorrow.
 
 ### Nightly practice
 
@@ -139,7 +143,7 @@ For each qualifying turn Francis retains the local date, a hash of a random mess
 
 Qwen and Bolt practice on dated fictional examples, then test one alternative against their current approach on six separate examples. The alternative must keep every previously correct detail across both sets and improve the fresh test. A passing method can guide relevant Auto conversations. Model weights, manual overrides, permissions and tools stay unchanged.
 
-The [user timer](README.md#nightly-practice) checks every two minutes. Silent practice runs between midnight and 7 AM when the Orb is idle. Sending a chat takes priority. From 7 AM Francis can post one local report in Reply. Quiet hours delay messages. Muting, snoozing, pausing the journal, disabling private work or turning off chat context suspend the routine. After an interruption Francis can retry delivery that day. He reports incomplete rounds honestly and skips backlogs from earlier days.
+The [user timer](README.md#nightly-practice) checks again about 15 seconds after a worker exits, with a two-minute calendar fallback. Silent practice runs between midnight and 7 AM when the Orb is idle. Sending a chat takes priority. From 7 AM Francis can post one local report in Reply. Quiet hours delay messages. Muting, snoozing, pausing the journal, disabling private work or turning off chat context suspend the routine. After an interruption Francis can retry delivery that day. He reports incomplete rounds honestly and skips backlogs from earlier days.
 
 ### Overnight correction practice
 

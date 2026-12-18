@@ -83,6 +83,24 @@ class Review(unittest.TestCase):
         self.assertFalse(self.collect(load_1m_x100=1999, cpu_count=20))
         self.assertEqual(review.snapshot()[-1], "")
 
+    def test_foreground_can_pause_while_gpu_query_is_pending(self):
+        def pause():
+            self.assertTrue(n.set_continuous(False))
+            return {"gpu_percent": 50}
+
+        self.probe.side_effect = pause
+        self.assertTrue(review.review(self.send))
+        self.assertIsNone(review.snapshot())
+        self.send.assert_not_called()
+
+    def test_completion_relative_samples_each_accept_one_round(self):
+        self.probe.return_value = {"free_mib": 80000}
+        for _ in range(3):
+            self.clock.return_value += 31
+            self.assertFalse(review.review(self.send))
+            review.round_time(12)
+        self.assertEqual([row["practice_ms"] for _, row in review._read()["rows"]], [12000] * 3)
+
     def test_sustained_pressure_dedup_and_quiet_retry(self):
         self.send.return_value = False
         for i in range(3):

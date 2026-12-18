@@ -157,6 +157,99 @@ class SystemReview:
         yield _SYSTEM_FINDINGS[self.signal]
 
 
+_AIMS = {
+    "correction": "Keep unchanged details",
+    "reference": "Separate similar records",
+    "evidence": "Verify each claim",
+    "numbers": "Check units and totals",
+    "constraints": "Honor each requirement",
+    "capability": "Check action receipts",
+}
+
+
+@dataclass(frozen=True)
+class Goal:
+    """A result and its next test, derived from a saved cycle, never model prose."""
+
+    topic: str
+    cycle: int
+    phase: str
+    first: int
+    second: int
+    models: int
+    passed: int
+    changed: int
+
+    @property
+    def evidence(self):
+        misses = self.first + self.second
+        return (
+            f"Cycle {self.cycle} · {misses} of {self.models * 12} details missed in the first round across {self.models} "
+            + ("model." if self.models == 1 else "models.")
+        )
+
+    @property
+    def title(self):
+        return {
+            "repair": _AIMS[self.topic],
+            "verify": "Test fresh examples",
+            "retest": "Recheck the change",
+            "restore": "Recheck the rollback",
+            "resolved": "Fresh check passed",
+        }[self.phase]
+
+    @property
+    def detail(self):
+        if self.phase == "resolved":
+            return "Both models kept every detail on the fresh check. Revisit this skill if a new miss appears."
+        if self.phase == "restore":
+            return (
+                "Removing an extra instruction performed better. Check that simpler approach again on fresh examples."
+            )
+        if self.phase == "retest":
+            return "A different method improved a fresh check. Test it again against the simpler approach in a later cycle."
+        if self.phase == "verify":
+            return "The first round was clean. Try different examples and check both details independently."
+        if self.passed == 2:
+            return "The comparison still left a gap. Revisit this skill with new examples without losing previously correct details."
+        return "Compare approaches on the missed details. Keep a change only if it improves fresh results and preserves every correct detail."
+
+    def describe(self):
+        yield self.evidence
+        yield self.title + " · " + self.detail
+        yield f"First detail missed {self.first} times. Second detail missed {self.second} times."
+        yield f"Comparisons finished · {self.passed}/2. Methods changed · {self.changed}."
+
+
+def _goals(rows):
+    if type(rows) is not list or not 1 <= len(rows) <= len(TITLES):
+        raise ValueError
+    goals = []
+    for fields in rows:
+        if type(fields) is not list or len(fields) != 8:
+            raise ValueError
+        goal = Goal(*fields)
+        if (
+            type(goal.topic) is not str
+            or goal.topic not in TITLES
+            or goal.phase not in ("repair", "verify", "retest", "restore", "resolved")
+            or any(type(x) is not int for x in fields[1:2] + fields[3:])
+            or not 1 <= goal.cycle <= 2147483647
+            or goal.models not in (1, 2)
+            or not all(0 <= x <= 6 * goal.models for x in (goal.first, goal.second))
+            or not 0 <= goal.changed <= goal.passed <= goal.models
+            or (goal.phase in ("restore", "retest")) != bool(goal.changed)
+            or goal.phase == "resolved"
+            and goal.passed != 2
+            or goal.phase == "verify"
+            and (goal.first + goal.second or goal.passed == 2)
+            or any(g.topic == goal.topic or g.cycle == goal.cycle for g in goals)
+        ):
+            raise ValueError
+        goals.append(goal)
+    return tuple(goals)
+
+
 @dataclass(frozen=True)
 class Outlook:
     target: str = ""
@@ -169,17 +262,27 @@ class Outlook:
     daytime: Daytime | None = None
     continuous: Continuous | None = None
     system: SystemReview | None = None
+    goals: tuple = ()
 
     @property
     def topics(self):
         extra = "capability" if self.daytime else ""
         current = self.continuous.topic if self.continuous else ""
-        return tuple(dict.fromkeys(t for t in (self.topic, current, extra, *(r.topic for r in self.history)) if t))
+        return tuple(
+            dict.fromkeys(
+                t
+                for t in (self.topic, current, extra, *(r.topic for r in self.history), *(g.topic for g in self.goals))
+                if t
+            )
+        )
 
     def latest(self, topic):
         return next((r for r in self.history if r.topic == topic), None)
 
     def describe(self, topic):
+        for goal in self.goals:
+            if goal.topic == topic:
+                yield from goal.describe()
         if self.continuous and self.continuous.topic == topic:
             yield from self.continuous.describe()
         if self.daytime and topic == "capability":
@@ -228,6 +331,9 @@ def project(target, progress):
         # Preserve the positions of both optional practice records.
         wire.extend([None] * (9 - len(wire)))
         wire.append(system)
+    if goals := data.get("goals"):
+        wire.extend([None] * (10 - len(wire)))
+        wire.append(goals)
     return wire
 
 
@@ -293,7 +399,7 @@ def _system(values):
 def decode(message):
     target, topic, basis, count, days, limited, history, *extra = message
     session = continuous = None
-    if len(extra) > 3 or (extra and extra[-1] is None):
+    if len(extra) > 4 or (extra and extra[-1] is None):
         raise ValueError
     if extra and extra[0] is not None:
         stamp, rounds, scores, posted = extra[0]
@@ -351,8 +457,9 @@ def decode(message):
         ):
             raise ValueError
         runs.append(Lesson(day, name, reason, _scores(scores), partial))
-    system = _system(extra[2]) if len(extra) == 3 else None
-    return Outlook(target, topic, basis, count, days, limited, tuple(runs), session, continuous, system)
+    system = _system(extra[2]) if len(extra) >= 3 and extra[2] is not None else None
+    goals = _goals(extra[3]) if len(extra) == 4 else ()
+    return Outlook(target, topic, basis, count, days, limited, tuple(runs), session, continuous, system, goals)
 
 
 def collect(life):
@@ -420,6 +527,22 @@ class Publisher:
             with self.listener.accept()[0] as peer:
                 peer.setblocking(False)
                 if self.snapshot and focus._peer(peer) and not os.path.lexists(self.life.STOP):
+                    # Rebuild from current records on a save. Never serve a deleted or obsolete snapshot.
+                    previous = self.snapshot[0]
+                    current = _revision()
+                    if previous != current:
+                        day, old = previous
+                        today, new = current
+                        # Only nightly and system-review writes can take this fast path.
+                        # Permission changes, removals and other sources wait for the watcher.
+                        if day != today or any(
+                            a != b and (i not in (3, 4) or b is None)
+                            for i, (a, b) in enumerate(zip(old, new, strict=True))
+                        ):
+                            return True
+                        self.refresh()
+                        if self.snapshot is None or os.path.lexists(self.life.STOP):
+                            return True
                     version, stamp, payload = self.snapshot
                     if version == _revision() and 0 <= time.monotonic() - stamp < 20:
                         peer.send(payload)

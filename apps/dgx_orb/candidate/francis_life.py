@@ -18,7 +18,12 @@ from francis_warm import STOP
 
 _ERRORS = (*state._ERRORS, pm.PrivateUnavailable)
 _COMMAND = re.compile(
-    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|time|forget|system|work(?: on| off)?|archive|learning(?: forget| on| off| always| nights)?))?[.!?]?",
+    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|time|forget|system|goals|work(?: on| off)?|archive|learning(?: forget| on| off| always| nights| goals)?))?[.!?]?",
+    re.I,
+)
+_GOALS = re.compile(
+    r"(?:(?:show me|what are|tell me about) (?:your |the )?(?:learning|practice|improvement|growth|self-improvement) goals"
+    r"|what (?:goals (?:did you set|have you set) for yourself|are you (?:trying to improve|working on improving)(?: right now)?))[.!?]?",
     re.I,
 )
 _SYSTEM = re.compile(
@@ -40,7 +45,7 @@ _HELP = (
     "of new evidence, /life pause or /life resume for background work, and /life forget to clear my proposals. "
     "Use /life work on for ATOM public reads, local evidence checks and private files, /life work off to stop those "
     "actions and /life work to see results. Use /life learning for verified lessons and preload timing. "
-    "Use /life learning always for ongoing practice, /life learning nights for scheduled lessons only, /life learning off to pause, /life system for DGX checks and /life archive to verify the latest encrypted copy."
+    "Use /life learning always for ongoing practice, /life learning nights for scheduled lessons only, /life learning off to pause, /life goals for practice goals, /life system for DGX checks and /life archive to verify the latest encrypted copy."
 )
 _ROLE = (
     "You are Francis, a local AI assistant in an Orb. Stay strictly within the supplied record. "
@@ -444,6 +449,7 @@ def is_command(text):
         or _COMMAND.fullmatch(text)
         or _ASK.fullmatch(text)
         or _SYSTEM.fullmatch(text)
+        or _GOALS.fullmatch(text)
     )
 
 
@@ -485,6 +491,8 @@ def handle(text):
     if not is_command(text):
         return None
     request = _COMMAND.fullmatch(text)
+    if (request and request[1] and request[1].lower() in ("goals", "learning goals")) or _GOALS.fullmatch(text):
+        return nightly.goal_summary()
     if not request and not _ASK.fullmatch(text) and not _SYSTEM.fullmatch(text):
         return _HELP
     command = request[1].lower() if request and request[1] else "show"

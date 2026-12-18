@@ -11,6 +11,7 @@ import time
 import francis_drills as drills
 from francis_initiative import Initiative
 import francis_life_state as state
+import francis_methods as methods
 import francis_practice as practice
 import francis_practice_signals as signals
 import francis_routes as routes
@@ -57,6 +58,48 @@ _CHANGES = {
 
 def _day(value):
     return date.fromisoformat(value).isoformat() == value
+
+
+def _valid_key(key):
+    return key in ("", *practice.TACTICS) or methods.valid(key)
+
+
+def _candidate(topic, prior, rows, slot, adaptive):
+    """Keep old comparisons reproducible. Never build a method from assessment answers."""
+    if not adaptive or not slot:
+        return slot
+    if slot == "scope":
+        return "plain" if prior else "scope"
+    return methods.compose(topic, rows["base"], prior)
+
+
+def _adopted(topic, prior, rows, adaptive):
+    # In adaptive cycles the two slots are a control and the new procedure.
+    slot = practice.adopted(rows, "" if adaptive else prior)
+    return _candidate(topic, prior, rows, slot, adaptive)
+
+
+def _instruction(topic, key):
+    if key in ("", "plain"):
+        return ""
+    return methods.instruction(topic, key) if methods.valid(key) else drills.TACTICS[topic][key]
+
+
+def test_instruction(run, engine, step, rows):
+    prior = run["prior"][engine]
+    if step in ("base", "check"):
+        return _instruction(run["topic"], prior)
+    adaptive = run.get("adaptive", False)
+    slot = practice.winner(rows, "" if adaptive else prior) if step == "transfer" else step
+    return _instruction(run["topic"], _candidate(run["topic"], prior, rows, slot, adaptive))
+
+
+def change_text(topic, key):
+    if key == "plain":
+        return "remove the extra instruction because the simpler approach did better"
+    if methods.valid(key):
+        return methods.describe(topic, key)
+    return _CHANGES[topic][int(key == "source")]
 
 
 def _validate(book):
@@ -116,9 +159,10 @@ def _validate(book):
                 raise ValueError
             prior_cycle = run["cycle"]
         if (
-            set(run)
+            set(run) - ({"adaptive"} if repeat else set())
             != {"day", "scores", "posted", "prior", "topic", "reason", "count", "limited"}
             | ({"cycle"} if repeat else set())
+            or type(run.get("adaptive", False)) is not bool
             or type(run["limited"]) is not bool
             or (not daytime and not repeat and run["day"] <= previous)
             or (run["reason"] == "daytime") != daytime
@@ -130,20 +174,25 @@ def _validate(book):
             or not 0 <= run["count"] <= 400
             or (run["reason"] == "requested" and run["count"] != 0)
             or set(run["prior"]) != set(practice.ENGINES)
-            or any(v not in ("", *practice.TACTICS) for v in run["prior"].values())
+            or any(not _valid_key(v) for v in run["prior"].values())
         ):
             raise ValueError
         practice._validate({k: run[k] for k in ("day", "scores", "posted")})
         previous = run["day"]
-    for engine, methods in book["methods"].items():
-        if type(methods) is not dict or set(methods) - set(_TOPICS):
+    for engine, saved in book["methods"].items():
+        if type(saved) is not dict or set(saved) - set(_TOPICS):
             raise ValueError
-        for proof in methods.values():
-            if set(proof) != {"day", "scores", "prior"} or proof["prior"] not in ("", *practice.TACTICS):
+        for topic, proof in saved.items():
+            if (
+                type(proof) is not dict
+                or set(proof) - {"adaptive"} != {"day", "scores", "prior"}
+                or not _valid_key(proof["prior"])
+                or type(proof.get("adaptive", False)) is not bool
+            ):
                 raise ValueError
             scores = {k: proof["scores"] if k == engine else {} for k in practice.ENGINES}
             practice._validate(dict(day=proof["day"], scores=scores, posted=False))
-            if not practice.adopted(proof["scores"], proof["prior"]):
+            if _method(book, engine, topic) in ("", "plain"):
                 raise ValueError
 
 
@@ -245,7 +294,7 @@ def _misses(day):
 
 def _method(book, engine, topic):
     proof = book["methods"][engine].get(topic)
-    return practice.adopted(proof["scores"], proof["prior"]) if proof else ""
+    return _adopted(topic, proof["prior"], proof["scores"], proof.get("adaptive", False)) if proof else ""
 
 
 def _retained(candidates):
@@ -469,11 +518,14 @@ def begin_continuous(today):
                     )
                 ):
                     missed.add(old["topic"])
-            topic = min(available, key=lambda t: (recent.get(t, 0), t not in missed))
+            # Unresolved objectives earn an earlier revisit. A bounded bonus prevents starvation.
+            follow = {g[0] for g in _goals(book, stamp) if g[2] in ("repair", "retest", "restore")}
+            topic = min(available, key=lambda t: (max(0, recent.get(t, 0) - int(t in follow)), t not in missed))
             basis = "recheck" if topic in missed else "rotation"
         run = dict(
             day=stamp,
             cycle=last["cycle"] + 1 if last else 1,
+            adaptive=True,
             topic=topic,
             reason=basis,
             count=count,
@@ -504,8 +556,10 @@ def continuous_result(run):
     for key, before, after, gain in _result(run)["scores"]:
         verb = "I kept my current method."
         if gain:
-            verb = "In Auto I can now " + _CHANGES[run["topic"]][int(_gain(run, key) == "source")] + "."
+            verb = "In Auto I’ll " + change_text(run["topic"], _gain(run, key)) + "."
         lines.append(f"{key.title()} · Current method {before}/12, alternative {after}/12. " + verb)
+    if goal := _goal(run):
+        lines.append(goal.detail)
     return "\n".join(lines)
 
 
@@ -528,6 +582,8 @@ def continuous_summary():
             f"My focus is {_TOPICS[run['topic']]}. I’ve completed {rounds} of 10 rounds. I practice in short batches when the Orb is idle.",
             _cycle_reason(run),
         ]
+        if goal := _goal(run):
+            lines.extend((goal.evidence, goal.detail))
         if previous := next((r for r in reversed(cycles[:-1]) if complete(r)), None):
             lines.append("Most recent finished comparison\n" + continuous_result(previous))
         return "\n".join(lines)
@@ -599,7 +655,48 @@ def begin(today):
 
 
 def _gain(run, engine):
-    return practice.adopted(run["scores"][engine], run["prior"][engine])
+    return _adopted(run["topic"], run["prior"][engine], run["scores"][engine], run.get("adaptive", False))
+
+
+def _goal(run):
+    """One auditable goal per skill. An empty reservation has no result or goal."""
+    import francis_growth as growth
+
+    rows = [r["base"] for r in run["scores"].values() if "base" in r]
+    if not rows:
+        return None
+    first, second = (sum(s[i::2].count("0") for s in rows) for i in range(2))
+    done = {k: _gain(run, k) for k, r in run["scores"].items() if "transfer" in r}
+    changes = list(filter(None, done.values()))
+    if changes:
+        phase = "restore" if "plain" in changes else "retest"
+    elif complete(run):
+        phase = "repair" if any("0" in r["check"] for r in run["scores"].values()) else "resolved"
+    else:
+        phase = "repair" if first + second else "verify"
+    return growth.Goal(run["topic"], run["cycle"], phase, first, second, len(rows), len(done), len(changes))
+
+
+def _goals(book, day):
+    goals = {}
+    if _always(book):
+        for run in reversed(book.get("cycles", [])):
+            if run["day"] <= day and run["topic"] not in goals and (g := _goal(run)):
+                goals[g.topic] = [g.topic, g.cycle, g.phase, g.first, g.second, g.models, g.passed, g.changed]
+    return list(goals.values())
+
+
+def goal_summary():
+    import francis_growth as growth
+
+    data = progress()
+    if not data or not data.get("goals"):
+        return "I don’t have a verified practice goal to show yet."
+    lines = []
+    for fields in data["goals"]:
+        goal = growth.Goal(*fields)
+        lines.append(growth.TITLES[goal.topic] + " · " + goal.evidence + " " + goal.detail)
+    return "\n".join(lines)
 
 
 def _reason(topic, basis):
@@ -669,6 +766,7 @@ def progress(today=None):
             )
         return dict(
             continuous=ongoing,
+            goals=_goals(book, day),
             system=system,
             daytime=session,
             topic=topic,
@@ -693,6 +791,8 @@ def save_run(run):
         if not _always(book) or not book.get("cycles") or book["cycles"][-1]["cycle"] != run["cycle"]:
             raise ValueError
         original = book["cycles"][-1]
+        if run.get("adaptive") != original.get("adaptive"):
+            raise ValueError
         if any(run[k] != original[k] for k in ("day", "topic", "reason", "prior")):
             raise ValueError
         book["cycles"][-1] = run
@@ -710,7 +810,13 @@ def save_run(run):
                 continue
             if "cycle" in run and run["prior"][engine] != _method(book, engine, run["topic"]):
                 raise ValueError
-            book["methods"][engine][run["topic"]] = dict(day=run["day"], scores=scores, prior=run["prior"][engine])
+            if _gain(run, engine) == "plain":
+                book["methods"][engine].pop(run["topic"], None)
+            else:
+                proof = dict(day=run["day"], scores=scores, prior=run["prior"][engine])
+                if run.get("adaptive"):
+                    proof["adaptive"] = True
+                book["methods"][engine][run["topic"]] = proof
     _save(book)
 
 
@@ -722,14 +828,14 @@ def guidance(engine, body, history):
         if book["enabled"] and engine in practice.ENGINES and book["methods"][engine]:
             topic = signals.relevant(body, history)
             if topic and (key := _method(book, engine, topic)) and _permitted():
-                return "\n" + drills.TACTICS[topic][key]
+                return "\n" + _instruction(topic, key)
     except _ERRORS:
         pass
     return ""
 
 
 def _example(run):
-    cases = drills.cases(run["topic"], run["day"])
+    cases = drills.cases(run["topic"], run["day"], cycle=run.get("cycle"))
     for engine, scores in run["scores"].items():
         bits = scores.get("base", "")
         if "0" in bits:
@@ -763,7 +869,7 @@ def report(run):
         before, after = scores["check"].count("1"), scores["transfer"].count("1")
         change = _gain(run, engine)
         if change:
-            result = "In Auto I’ll " + _CHANGES[topic][int(change == "source")] + "."
+            result = "In Auto I’ll " + change_text(topic, change) + "."
         elif after > before:
             result = "I kept my approach because the alternative lost a previously correct detail."
         else:

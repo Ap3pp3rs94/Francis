@@ -16,6 +16,7 @@ import francis_work_map as work
 
 ACTIVITY = work.KEY
 JOURNAL = "francis-life"
+LESSON, RESULT, GOAL = "francis-lesson-", "francis-result-", "francis-goal-"
 MOONS = (ACTIVITY, JOURNAL)
 ORBITS_PER_TURN = 2
 MOON = (0.77, 0.72, 1)
@@ -24,12 +25,28 @@ FRESH = 6
 MAX_SEEN = 65536
 
 
+class PracticePoint(tuple):
+    """A valid fallback world position, with a slot on the projected journal branch."""
+
+    def __new__(cls, bearing, step):
+        radius = 0.17 + 0.13 * step
+        point = super().__new__(cls, (radius * math.sin(bearing), 0.41 + radius * math.cos(bearing), -0.06))
+        point.bearing, point.step = bearing, step
+        return point
+
+
 class World(dict):
     """Keep moving endpoints out of the static GPU buffer. Both renderers project them below."""
+
+    def __init__(self, positions, practice=None):
+        super().__init__(positions)
+        self.practice = practice or {}
 
     def get(self, key, default=None):
         # The host's Bring to front control requests an aim vector. Aim
         # at the top of the orbit, independently of the retained mesh.
+        if key in self.practice:
+            key = JOURNAL
         if key in MOONS:
             yaw = 0.23 + MOONS.index(key) * math.pi / ORBITS_PER_TURN
             return (-math.sin(yaw), 0, math.cos(yaw))
@@ -42,13 +59,16 @@ def fixed(world):
     result = World(world)
     for key in MOONS:
         del result[key]
+    for key, point in world.items():
+        if isinstance(point, PracticePoint):
+            result.practice[key] = result.pop(key)
     return result
 
 
 def emerging(interpolate, world, growth):
     positions = interpolate(world, growth)
     if isinstance(world, World) and not isinstance(positions, World):
-        return World(positions)
+        return World(positions, world.practice)
     return positions
 
 
@@ -62,6 +82,16 @@ def orbit(world, out, w, h, angle):
         dx, dy = r * math.cos(phase), r * 0.84 * math.sin(phase)
         for key, side in zip(MOONS, (1, -1)):
             out[key] = (cx + side * dx, cy + side * dy, depth)
+        # Each skill has a permanent direction relative to the journal.
+        # Hit tests and painting share these points through pan, zoom and pause.
+        jx, jy, _ = out[JOURNAL]
+        bearing = math.atan2(-dy, -dx)
+        base = min(63, max(44, min(w, h) * 0.073))
+        stride = min(39, max(26, min(w, h) * 0.045))
+        for key, point in world.practice.items():
+            radius = base + point.step * stride
+            theta = bearing + point.bearing
+            out[key] = (jx + radius * math.cos(theta), jy + radius * math.sin(theta), depth)
     return out
 
 
@@ -119,6 +149,13 @@ class Connections:
             ):
                 active.append(Edge(n.parent, n.key, _short(parent.title), _short(n.title)))
             structural = n.kind.startswith(("cap-", "structure"))
+            if n.kind == "receipt" and ref is None:
+                if n.key.startswith(RESULT) and n.parent == LESSON + n.key.removeprefix(RESULT):
+                    observe(n.parent, n.key, "branch", "Observed result", True)
+                    continue
+                if n.key.startswith(GOAL) and n.parent == RESULT + n.key.removeprefix(GOAL):
+                    observe(n.parent, n.key, "branch", "Practice goal", True)
+                    continue
             brief = n.parent == JOURNAL and n.kind == "receipt"
             if structural or ref or brief:
                 # An old record returning to a bounded query is not a new event.

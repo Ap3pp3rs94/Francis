@@ -130,6 +130,36 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 16:31Z - Practice goals and reversible methods on the Orb map
+
+Roadmap area:
+P1_INTERFACE, P8_MEMORY and P9_OBSERVABILITY on the DGX Orb
+
+A recorded first round creates a selectable result and a follow-up goal
+under its skill. [Practice goals](../../apps/dgx_orb/self-direction.md#ongoing-practice-and-system-checks)
+share one evidence source with Reply. Pending work has no live connection.
+New cycles can compose three checks from the error pattern in the first
+six examples. A comparison on separate examples can adopt an instruction
+or remove it when the simpler approach wins without losing a correct detail.
+The worker yields to a warm Reply model and defers messages during quiet
+hours. A foreground turn interrupts a pending attempt.
+
+The public and customized builds each passed 698 checks in 80 suites
+and four scenario dry runs. The checks included method generation, rollback,
+a fast completed chat during practice, warm model contention, goal states
+and deleted sources. The deployed renderer kept the Orb open. GPU and
+software hit positions for both new points agreed. Selection exposed their
+evidence and focused the matching skill in Reply. The user timer completed
+the original comparison and started a fresh goal without a manual launch.
+
+Remaining truthful gap:
+
+Progress measures private exercises in six skills. The library constrains
+which checks can be combined. Neither a successful comparison nor a new
+goal proves improvement on general requests. The rollback and interruption
+tests used controlled inputs. The idle cadence is an opportunity to work,
+subject to foreground activity, permissions and local capacity.
+
 ### 2026-12-18 16:20Z - Ongoing practice and DGX performance checks
 
 Roadmap area:

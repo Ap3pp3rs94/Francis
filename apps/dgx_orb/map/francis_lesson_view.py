@@ -6,16 +6,46 @@ import francis_overview as overview
 import francis_work_map as work
 import francis_synapses as synapses
 
-PREFIX = "francis-lesson-"
+PREFIX, RESULT, GOAL = CHAIN = (overview.LESSON, overview.RESULT, overview.GOAL)
 ACTIVE = "cap-@local."
+AIM = (1.0, 0.88, 0.62)
 
 
 def topic(key):
-    if isinstance(key, str) and key.startswith(PREFIX):
-        name = key[len(PREFIX) :]
+    if isinstance(key, str) and key.startswith(CHAIN):
+        name = key.split("-", 2)[2]
         if name in growth.TITLES:
             return name
     return ""
+
+
+def member(node):
+    name = topic(node.key)
+    if not name or node.kind != "receipt" or node.source is not None:
+        return False
+    parents = {PREFIX + name: overview.JOURNAL, RESULT + name: PREFIX + name, GOAL + name: RESULT + name}
+    return node.parent == parents.get(node.key)
+
+
+def place(world, branches):
+    for index, name in enumerate(growth.TITLES):
+        bearing = (index - (len(growth.TITLES) - 1) / 2) * 0.51
+        parent = overview.JOURNAL
+        for step, prefix in enumerate(CHAIN):
+            key = prefix + name
+            if (key, False) not in branches.get(parent, ()):
+                break
+            world[key] = overview.PracticePoint(bearing, step)
+            parent = key
+
+
+def available(outlook, key):
+    name = topic(key)
+    return name in outlook.topics and (key == PREFIX + name or any(g.topic == name for g in outlook.goals))
+
+
+def _baseline(goal):
+    return f"{goal.first + goal.second}/{goal.models * 12} missed"
 
 
 def nodes(node, outlook):
@@ -23,11 +53,32 @@ def nodes(node, outlook):
         yield node(
             PREFIX + name, overview.JOURNAL, growth.TITLES[name], "Practice · open for results", "receipt", 0, None
         )
+    for goal in outlook.goals:
+        name = goal.topic
+        skill = growth.TITLES[name]
+        state = "Goal met" if goal.phase == "resolved" else "Next goal"
+        yield node(RESULT + name, PREFIX + name, "Baseline · " + _baseline(goal), skill, "receipt", 0, None)
+        yield node(GOAL + name, RESULT + name, goal.title, state + " · " + skill, "receipt", 0, None)
 
 
-def lines(outlook, name):
-    if name not in outlook.topics:
+def lines(outlook, name, key=None):
+    if not available(outlook, key or PREFIX + name):
         return (panel.Line("headline", "Practice record unavailable"),)
+    if key and key.startswith((RESULT, GOAL)):
+        goal = next(g for g in outlook.goals if g.topic == name)
+        state = "GOAL MET" if goal.phase == "resolved" else "NEXT GOAL"
+        result = (panel.Line("section", "OBSERVED RESULT", "", "CYAN"), panel.Line("body", goal.evidence))
+        aim = (
+            panel.Line("section", state, "", "CYAN"),
+            panel.Line("title", goal.title),
+            panel.Line("body", goal.detail),
+        )
+        summary = (*result, *aim) if key.startswith(RESULT) else (*aim, *result)
+        return (
+            panel.Line("headline", growth.TITLES[name]),
+            *summary,
+            *(panel.Line("body", line) for line in tuple(goal.describe())[2:]),
+        )
     result = [panel.Line("headline", growth.TITLES[name])]
     if (
         outlook.latest(name)
@@ -68,41 +119,152 @@ def active(outlook, keys):
     return tuple(edges)
 
 
-def draw(c, w, h, frame, shift, selected, outlook, edges):
+def _branch(c, goal, points, busy, chosen):
+    """A diamond for the observation, an open target or a check for its goal."""
+    graph = work.graph
+    root, result, aim = (points.get(prefix + goal.topic) for prefix in CHAIN)
+    met = goal.phase == "resolved"
+    accent = overview.MOON if met else AIM
+    for a, b, tone in ((root, result, overview.SKY), (result, aim, accent)):
+        if a and b:
+            graph._line(c, a, b, graph.INK, 4, 0.86)
+            graph._line(
+                c,
+                a,
+                b,
+                overview.SEA if busy else tone,
+                2.2 if busy or chosen else 1.5,
+                0.97 if busy or chosen else 0.79,
+            )
+    if result:
+        x, y = result
+        graph._light(c, result, graph.INK, 8, 1)
+        c.move_to(x, y - 6)
+        c.line_to(x + 6, y)
+        c.line_to(x, y + 6)
+        c.line_to(x - 6, y)
+        c.close_path()
+        c.set_source_rgb(*overview.SKY)
+        c.fill()
+    if aim:
+        x, y = aim
+        graph._light(c, aim, graph.INK, 9, 1)
+        graph._light(c, aim, accent, 7, 1, False, 1.8)
+        if met:
+            c.move_to(x - 3.5, y)
+            c.line_to(x - 1, y + 2.5)
+            c.line_to(x + 3.5, y - 3)
+            c.set_source_rgb(*accent)
+            c.set_line_width(1.8)
+            c.stroke()
+        else:
+            graph._light(c, aim, accent, 2.2, 1)
+    if busy or chosen:
+        for pos in (result, aim):
+            if pos:
+                graph._light(c, pos, overview.SEA if busy else overview.MOON, 10, 0.9, False, 1.35)
+
+
+def _labels(c, ui, w, h, points, barriers, goals, selected, live):
+    """Give at most two branches a caption, with the rest available in the inspector."""
+    chosen = topic(selected)
+    ranked = sorted(goals, key=lambda g: (g.topic != chosen, g.topic not in live, -g.cycle))
+    shown = {}
+    for goal in ranked:
+        key = selected if selected == RESULT + goal.topic else GOAL + goal.topic
+        if key in points:
+            shown[key] = goal
+        if len(shown) == 2:
+            break
+    blocked = [(0, 0, w, 120), (0, h - 82, w, h), *barriers]
+    for key, (x, y) in points.items():
+        if key not in shown:
+            r = 58 if key == "francis" else 21 if key in overview.MOONS else 10
+            blocked.append((x - r, y - r, x + r, y + r))
+    anchors = {key: (*points[key], 1) for key in shown}
+    boxes = work.graph._boxes(w, h, anchors, next(iter(shown), None), blocked, anchors)
+    for key, box in boxes.items():
+        x, y, width, height = box
+        goal = shown[key]
+        result = key.startswith(RESULT)
+        tone = overview.SKY if result else overview.MOON if goal.phase == "resolved" else AIM
+        if goal.topic in live:
+            tone = overview.SEA
+        work.graph._line(c, points[key], (x + width / 2, y + height / 2), tone, 1.1, 0.76)
+        ui.rect(c, box, 10)
+        c.set_source_rgba(*work.graph.INK, 0.96)
+        c.fill_preserve()
+        c.set_source_rgba(*tone, 0.68)
+        c.set_line_width(1)
+        c.stroke()
+        ui.label(c, x + 10, y + 17, "Baseline · " + _baseline(goal), 10.5, tone, True, limit=width - 18)
+        ui.label(
+            c,
+            x + 10,
+            y + 34,
+            growth.TITLES[goal.topic] if result else goal.title,
+            11.5,
+            ui.MIST,
+            True,
+            limit=width - 18,
+        )
+    return tuple((x, y, x + width, y + height) for x, y, width, height in boxes.values())
+
+
+def draw(c, w, h, frame, shift, selected, outlook, edges, ui=None, barriers=()):
     anchor = synapses._point(frame, overview.JOURNAL, shift, w, h)
-    if not anchor or not outlook.topics:
-        return
+    if not outlook.topics:
+        return ()
+    points, live = {}, set()
+    for key in ("francis", *overview.MOONS, *work.lanes.KEYS.values()):
+        if pos := synapses._point(frame, key, shift, w, h):
+            points[key] = pos
     c.save()
     try:
         c.rectangle(0, 120, w, max(0, h - 195))
         c.clip()
-        core = synapses._point(frame, "francis", shift, w, h)
+        core = points.get("francis")
         if core:
             c.rectangle(0, 0, w, h)
             c.new_sub_path()
             c.arc_negative(*core, 38, 6.283185307179586, 0)
             c.clip()
         for name in outlook.topics:
+            for prefix in CHAIN:
+                if pos := synapses._point(frame, prefix + name, shift, w, h):
+                    points[prefix + name] = pos
+        for edge in edges:
+            if edge.kind == "practice":
+                live.add(topic(edge.a) or topic(edge.b))
+        chosen = topic(selected)
+        for goal in outlook.goals:
+            _branch(c, goal, points, goal.topic in live, chosen == goal.topic)
+        for name in outlook.topics:
             key = PREFIX + name
-            pos = synapses._point(frame, key, shift, w, h)
+            pos = points.get(key)
             if not pos:
                 continue
-            busy = any(e.kind == "practice" and key in (e.a, e.b) for e in edges)
+            busy = name in live
             retained = any(r.changed for r in outlook.history if r.topic == name)
             if outlook.continuous and name == outlook.continuous.topic:
                 retained = retained or any(score[3] for score in outlook.continuous.scores)
             if name == "capability" and outlook.daytime:
                 retained = retained or any(score[3] for score in outlook.daytime.scores)
             color = overview.SEA if busy else overview.MOON
-            bold = busy or retained or selected == key
+            bold = busy or retained or chosen == name
             c.save()
             if not bold:
                 c.set_dash([3, 4])
-            work.graph._line(c, anchor, pos, color, 1.9 if bold else 1.15, 0.88 if bold else 0.58)
+            if anchor:
+                work.graph._line(c, anchor, pos, color, 1.9 if bold else 1.15, 0.88 if bold else 0.58)
             c.restore()
+            work.graph._light(c, pos, work.graph.INK, 8 if bold else 6, 0.97)
             work.graph._light(c, pos, color, 8 if bold else 6, 0.94, False, 1.8 if bold else 1.2)
             if name == outlook.topic and not busy:
                 work.graph._light(c, pos, overview.MOON, 2.6, 1)
+        if ui and outlook.goals and not frame.get("cap_focus"):
+            return _labels(c, ui, w, h, points, barriers, outlook.goals, selected, live)
+        return ()
     finally:
         c.restore()
 

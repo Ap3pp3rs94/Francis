@@ -116,6 +116,13 @@ class GrowthChannel(unittest.TestCase):
         self.assertEqual(self.request(), _EMPTY)
         self.assertEqual(growth.decode(growth.collect(self.life)), _EMPTY)
 
+    def test_fresh_practice_write_refreshes_without_a_blank_frame(self):
+        self.publisher.refresh()
+        for path in (state.ROOT / "nightly.json", state.ROOT / "system-review.json"):
+            path.write_text("new reading")
+            self.assertNotEqual(self.request(), _EMPTY)
+        self.assertEqual(self.life.nightly.progress.call_count, 3)
+
     def test_each_deleted_input_invalidates_the_published_snapshot(self):
         for path in (
             state.sources.CHAT,
@@ -123,6 +130,7 @@ class GrowthChannel(unittest.TestCase):
             self.settings,
             state.ROOT / "life.json",
             state.ROOT / "nightly.json",
+            state.ROOT / "system-review.json",
             state.ROOT / "correction-practice.json",
         ):
             with self.subTest(name=path.name):

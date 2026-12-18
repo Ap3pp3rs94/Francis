@@ -1,6 +1,6 @@
 """Private practice. Each timer tick runs at most one six-case batch."""
 
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import date, datetime, time as local_time
 import json
 import os
@@ -28,6 +28,7 @@ import francis_private_model as pm  # noqa: E402
 from orb_message_store import OrbMessages  # noqa: E402
 
 _LIMIT = 110
+_DEFERRED = os.EX_TEMPFAIL  # The foreground owns the slot. No attempt to score.
 _ERRORS = (*state._ERRORS, RuntimeError, sqlite3.Error, subprocess.SubprocessError)
 _BUSY = "SELECT 1 FROM message WHERE status='sending' OR (status='waiting' AND expires>?) LIMIT 1"
 _PHASE = dict(base="remembering", scope="comparing", source="comparing", check="challenging", transfer="comparing")
@@ -43,7 +44,10 @@ def due(data, now):
     if "cycle" in data:
         if minutes < 0:
             return None
-        order = lesson.ENGINES[:: -1 if int(minutes // 2) % 2 else 1]
+        # A calendar boundary during the quiet check must not cancel an eligible
+        # round. Balance progress, alternating the starting model by cycle.
+        order = lesson.ENGINES[:: 1 if data["cycle"] % 2 else -1]
+        order = sorted(order, key=lambda key: len(data["scores"][key]))
         for engine in order:
             count = len(data["scores"][engine])
             if count < len(lesson.STEPS) and pm._available() >= pm.MIN_MIB[engine] + 16384:
@@ -99,6 +103,14 @@ def _allowed(*, silent=False):
     )
 
 
+def _chat_stamp():
+    """Spot even a short Reply exchange that settled between two idle checks."""
+    try:
+        return state.sources._snapshot(state.sources.CHAT)
+    except _ERRORS:
+        return None
+
+
 def _free():
     chat = state.sources.CHAT
     stamp = state.sources._snapshot(chat)
@@ -143,14 +155,13 @@ def _current(data, task, *, running=False):
 def _test(model, engine, step, rows, deadline, run=None):
     import francis_bolt_chat as chat
 
-    prior_key = run["prior"][engine] if run and "topic" in run else ""
-    key = lesson.winner(rows, prior_key) if step == "transfer" else step
-    bank, tactics = CASES, lesson.TACTICS
+    bank = CASES
     if run and "topic" in run:
         bank = nightly.drills.cases(run["topic"], run["day"], cycle=run.get("cycle"))
-        tactics = nightly.drills.TACTICS[run["topic"]]
-        if step in ("base", "check"):
-            key = prior_key
+        instruction = nightly.test_instruction(run, engine, step, rows)
+    else:
+        key = lesson.winner(rows) if step == "transfer" else step
+        instruction = lesson.TACTICS.get(key, "")
     cases = bank[6:] if step in ("check", "transfer") else bank[:6]
     bits = []
     for case in cases:
@@ -170,8 +181,8 @@ def _test(model, engine, step, rows, deadline, run=None):
             conversation=False,
             synthetic=True,
         )
-        if key in tactics:
-            messages[0]["content"] += "\n" + tactics[key]
+        if instruction:
+            messages[0]["content"] += "\n" + instruction
         remaining = deadline - time.monotonic()
         if remaining < 1:
             raise ValueError
@@ -211,23 +222,29 @@ def _batch(engine, step, *, recurring=False, daytime=False, ongoing=False):
         else lesson.read()
     )
     if not data or not _current(data, (engine, step)):
-        return 1
+        return _DEFERRED
     deadline = time.monotonic() + _LIMIT
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
-    try:
-        activity.emit("model", "preparing", engine=engine)
+    with ExitStack() as stack:
+        try:
+            model = stack.enter_context(pm.PrivateModel(engine, deadline))
+        except pm.PrivateUnavailable as exc:
+            # The Reply pool can own the nonblocking lease after a turn ends.
+            if isinstance(exc.__context__, BlockingIOError) or str(exc) == "Another local Reply model is in use.":
+                return _DEFERRED
+            raise
+        if not _current(data, (engine, step), running=True):
+            return _DEFERRED
+        stack.callback(activity.finish, "model")
         with (
             capabilities.running("local.continuous" if ongoing else "local.daytime" if daytime else "local.nightly"),
             capabilities.running("lesson.study." + data.get("topic", "correction")),
-            pm.PrivateModel(engine, deadline) as model,
         ):
             activity.emit("model", _PHASE[step], engine=engine)
             model.reuse_prefix = True
             bits = _test(model, engine, step, data["scores"][engine], deadline, data)
-        print(bits, end="", flush=True)
-        return 0
-    finally:
-        activity.finish("model")
+    print(bits, end="", flush=True)
+    return 0
 
 
 def _supervise(data, task):
@@ -238,6 +255,9 @@ def _supervise(data, task):
     if "cycle" in data:
         action = "--ongoing-batch"
     cmd = [python, "-IB", "-c", pm._LAUNCH, str(os.getpid()), python, "-IB", str(_HERE), action, *task]
+    stamp = _chat_stamp()
+    if stamp is None:
+        return _DEFERRED
     deadline = time.monotonic() + _LIMIT
     with subprocess.Popen(
         cmd,
@@ -250,9 +270,13 @@ def _supervise(data, task):
     ) as child:
         try:
             while child.poll() is None:
-                if time.monotonic() >= deadline or not _current(data, task, running=True):
+                if _chat_stamp() != stamp or not _current(data, task, running=True):
+                    return _DEFERRED if "cycle" in data else None
+                if time.monotonic() >= deadline:
                     return None
-                time.sleep(0.15)
+                time.sleep(0.1)
+            if child.returncode == _DEFERRED:
+                return _DEFERRED
             if not child.returncode and time.monotonic() < deadline:
                 return child.stdout.read(13).decode("ascii")
         finally:
@@ -337,6 +361,17 @@ def _share_gain():
         os.close(fd)
 
 
+def _night(now):
+    data = nightly.current()
+    if not data or data["day"] < now.date().isoformat():
+        # Reserve the dated lesson before choosing any ongoing topic. Quiet
+        # hours delay posting the result but allow silent work to continue.
+        if not _enabled(need_auto=now.hour < 7) or not _allowed(silent=True) or not _idle():
+            return None
+        data = nightly.begin(now.date())
+    return data
+
+
 def tick(*, recurring=False, daytime=False, ongoing=False):
     if ongoing:
         if not _enabled() or not _allowed(silent=True) or not _idle():
@@ -349,30 +384,26 @@ def tick(*, recurring=False, daytime=False, ongoing=False):
         now = datetime.now()
         if not book or not book["enabled"] or book["first"] > now.date().isoformat():
             return False
-        data = nightly.current()
-        if not data or data["day"] < now.date().isoformat():
-            if (
-                not _enabled(need_auto=now.hour < 7)
-                or not _allowed(silent=now.hour < 7)
-                or not watcher._available(time.monotonic())
-                or not _free()
-            ):
-                return False
-            data = nightly.begin(now.date())
+        data = _night(now)
     else:
         data = lesson.read()
     task = due(data, datetime.now())
     if not task:
         return False
+    stamp = _chat_stamp()
+    if stamp is None:
+        return False
     for _ in range(watcher.QUIET):
-        if not _current(data, task):
+        if _chat_stamp() != stamp or not _current(data, task):
             return False
         time.sleep(1)
-    if not _current(data, task):
+    if _chat_stamp() != stamp or not _current(data, task):
         return False
     if task != "report":
         started = time.monotonic()
         bits = _supervise(data, task)
+        if bits == _DEFERRED or _chat_stamp() != stamp:
+            return False
         if bits is None:
             if ongoing:
                 try:
@@ -380,7 +411,7 @@ def tick(*, recurring=False, daytime=False, ongoing=False):
 
                     fd = state.lock("practice.lock", create=False)
                     try:
-                        if _current(data, task):
+                        if _current(data, task) and _chat_stamp() == stamp:
                             francis_improvement.round_time(None)
                     finally:
                         os.close(fd)
@@ -389,7 +420,7 @@ def tick(*, recurring=False, daytime=False, ongoing=False):
             return False
     fd = state.lock("practice.lock", create=False)
     try:
-        if not _current(data, task, running=task != "report"):
+        if not _current(data, task, running=task != "report") or _chat_stamp() != stamp:
             return False
         if task == "report":
             if not _post(data):
@@ -420,7 +451,8 @@ def scheduled():
         if not tick(recurring=True):
             tick(daytime=True)
         return
-    if not _enabled(need_auto=False) or not _allowed(silent=True) or not _free():
+    stamp = _chat_stamp()
+    if stamp is None or not _enabled(need_auto=False) or not _allowed(silent=True) or not _free():
         return
     defer = False
     try:
@@ -429,13 +461,19 @@ def scheduled():
         defer = improve.review(_deliver)
     except _ERRORS:
         pass
+    if _chat_stamp() != stamp or not _enabled(need_auto=False) or not _allowed(silent=True) or not _idle():
+        return
     now = datetime.now()
     if book["first"] <= now.date().isoformat():
-        night = nightly.current()
-        if not night or night["day"] < now.date().isoformat() or due(night, now):
+        night = _night(now)
+        if night is None:
+            return
+        task = due(night, now)
+        if task and (task != "report" or _allowed()):
             tick(recurring=True)
             return
-    if due(nightly.daytime(), now):
+    task = due(nightly.daytime(), now)
+    if task and (task != "report" or _allowed()):
         tick(daytime=True)
         return
     _share_gain()

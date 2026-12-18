@@ -189,26 +189,29 @@ def review(deliver):
     if not _enabled():
         return False
     with capabilities.running("local.system_review"):
+        now = int(time.time())
+        previous = _read()
+        if previous and now - previous["rows"][-1][0] < 10:
+            return True
+        # Neither the hardware query nor the routing replay should hold the lock
+        # that Reply needs when recording a correction or changing permissions.
+        current = probes.sample()
+        if not current:
+            return False
+        try:
+            current.update(_replay())
+        except _ERRORS:
+            pass
         fd = state.lock("practice.lock", create=False)
         try:
-            data = _read() or dict(rows=[], sent={})
-            rows = data["rows"]
-            now = int(time.time())
-            if rows and now - rows[-1][0] < 50:
+            if _read() != previous or not _enabled():
                 return True
-            current = probes.sample()
-            if not current:
-                return False
-            try:
-                current.update(_replay())
-            except _ERRORS:
-                pass
+            data = previous or dict(rows=[], sent={})
+            rows = data["rows"]
             rows.append([now, current])
             del rows[:-_WINDOW]
             _validate(data)
             code, proposal = _find(rows)
-            if not _enabled():
-                return False
             _save(data)
             if code and now - data["sent"].get(code, 0) >= 86400 and deliver(_title(now) + "\n" + proposal):
                 data["sent"][code] = now

@@ -251,6 +251,55 @@ class Nightly(unittest.TestCase):
             self.assertEqual(supervisor.call_count, 11)
             self.assertEqual(sum(n.progress()["continuous"]["rounds"]), 1)
 
+    def test_quiet_reports_wait_without_blocking_other_silent_work(self):
+        self.at(NEXT, 8)
+        n.set_continuous(True)
+        n.start_daytime(NEXT)
+        self.quiet.return_value = True
+        with patch.object(w, "_supervise", return_value=FULL) as supervisor:
+            w.scheduled()
+            self.assertFalse(n.current()["posted"])
+            self.assertEqual(supervisor.call_args.args[0]["reason"], "daytime")
+            self.at(NEXT, 18)
+            w.scheduled()
+            self.assertFalse(n.daytime()["posted"])
+            self.assertFalse(self.messages())
+            self.assertEqual(n.continuous()["cycle"], 1)
+            self.assertNotIn(n.continuous()["topic"], (n.current()["topic"], n.daytime()["topic"]))
+            self.quiet.return_value = False
+            w.scheduled()
+            w.scheduled()
+            self.assertEqual(supervisor.call_count, 2)
+            self.assertTrue(n.current()["posted"] and n.daytime()["posted"])
+            self.assertEqual(len(self.messages()), 2)
+
+    def test_fast_reply_during_review_or_inference_preserves_the_pending_round(self):
+        n.set_continuous(True)
+
+        def exchange(*_):
+            item = self.chat.post_human("Are you there?")
+            self.chat.settle(item["id"], reply="Yes.")
+            return False
+
+        self.improvement.review.side_effect = exchange
+        with patch.object(w, "_supervise") as supervisor:
+            w.scheduled()
+            supervisor.assert_not_called()
+            self.assertIsNone(n.continuous())
+            pending = n.begin_continuous(DAY)
+            supervisor.side_effect = lambda *_: exchange() or FULL
+            self.assertFalse(w.tick(ongoing=True))
+            supervisor.side_effect = None
+            supervisor.return_value = w._DEFERRED
+            self.assertFalse(w.tick(ongoing=True))
+            self.improvement.round_time.assert_not_called()
+            self.assertEqual(n.continuous(), pending)
+            supervisor.return_value = FULL
+            self.assertTrue(w.tick(ongoing=True))
+            self.improvement.round_time.assert_called_once()
+            self.assertEqual(n.continuous()["cycle"], pending["cycle"])
+            self.assertEqual(sum(n.progress()["continuous"]["rounds"]), 1)
+
     def test_one_day_request_compares_real_batches_and_preserves_night_choice(self):
         self.at(DAY, 8)
         request = self.chat.post_human("Choose a different skill to practice tonight")

@@ -181,7 +181,7 @@ def abilities():
         if book and book["enabled"] and nightly._permitted():
             status = "Nightly practice is enabled."
             if nightly._always(book):
-                status += " I also look for recurring problems on this Spark and practice during idle time in Auto. Ask me how the DGX is doing."
+                status += " My mistakes can become goals on the map. In Auto I can combine checks into a new method, test it against a simpler one and remove an instruction if it gets in the way. I also look for repeated problems on this Spark."
         elif book and not book["enabled"]:
             status = "Nightly practice is turned off."
         else:
@@ -316,7 +316,7 @@ def _summary(run, *, engine="", short=False):
             else f"With {key.title()}, both methods got {before}/12"
         )
         if method := nightly._gain(run, key):
-            changes.append(f"With {key.title()} in Auto I’ll " + nightly._CHANGES[topic][int(method == "source")] + ".")
+            changes.append(f"With {key.title()} in Auto I’ll " + nightly.change_text(topic, method) + ".")
     if not results:
         return f"My practice topic was {aim} on {run['day']}. I don’t have a finished comparison yet."
     parts.append("I compared both methods on fresh examples. " + ". ".join(results) + ".")
@@ -333,10 +333,10 @@ def _summary(run, *, engine="", short=False):
     return " ".join(parts)
 
 
-def _recent(run, input_id, *, topic="", cycle=""):
-    """Only a retained report or one of our own verifiable answers can anchor 'why?'."""
+def _previous(input_id):
+    """Verify the immediately preceding notice or exchange, skipping only model switches."""
     if not input_id or not re.fullmatch("[a-f0-9]{32}", input_id):
-        return False
+        return None
     path = nightly.state.sources.CHAT
     before = nightly.state.sources._snapshot(path)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=0)) as db:
@@ -351,19 +351,15 @@ def _recent(run, input_id, *, topic="", cycle=""):
         or rows[0][3:] != ("sending", None, input_id)
         or nightly.state.sources._snapshot(path) != before
     ):
-        return False
+        return None
     previous = rows[0][0]
     rows = rows[1:]
     while rows:
         ident, author, body, status, parent, _ = rows[0]
-        if author != "Francis" or status != "ready" or ident != previous - 1:
-            return False
+        if author != "Francis" or status != "ready" or ident != previous - 1 or not isinstance(body, str):
+            return None
         if parent is None:
-            if cycle:
-                return False
-            if topic:
-                return body in (_REPAIR + _plan(topic), _REPAIR + _TOOLS + _plan(topic))
-            return bool(body and body == _posted(run)) or body == correction(run)
+            return None, body
         if (
             len(rows) < 2
             or rows[1][0] != parent
@@ -371,45 +367,69 @@ def _recent(run, input_id, *, topic="", cycle=""):
             or rows[1][3] != "complete"
             or parent != ident - 1
         ):
-            return False
+            return None
         prompt = _plain(rows[1][2])
         if re.fullmatch("/model(?: (?:bolt|qwen|flash|auto))?", prompt):
             previous = parent
             rows = rows[2:]
             continue
-        if cycle:
-            # Rounds can advance while the user types. Match only the same
-            # verified day and cycle. Never use the old answer as evidence.
-            return bool(
-                body.startswith(cycle)
-                and (_ONGOING.fullmatch(prompt) or _ONGOING_FOLLOW.fullmatch(prompt) or _FOLLOW.fullmatch(prompt))
-            )
-        if (
-            run
-            and run["reason"] == "daytime"
-            and body == _day_status(run)
-            and (_DAY.fullmatch(prompt) or _ACK.fullmatch(prompt))
-        ):
-            return True
-        if topic:
-            return bool(
-                (
-                    body == _plan(topic)
-                    and (_PICK.fullmatch(prompt) or _NEXT.fullmatch(prompt) or _PLAN.fullmatch(prompt))
-                )
-                or (body == _reason_for_choice(topic) and (_PLAN.fullmatch(prompt) or _FOLLOW.fullmatch(prompt)))
-            )
-        if body in {
-            _summary(run),
-            "Good morning. " + _summary(run),
-            _OLDER + _summary(run),
-            _summary(run, short=True),
-            _miss(run),
-            *(_summary(run, engine=k, short=True) for k in practice.ENGINES),
-        }:
-            return bool(_ACK.fullmatch(prompt) or _FOLLOW.fullmatch(prompt))
+        return prompt, body
+    return None
+
+
+def _recent(run, input_id, *, topic=""):
+    """Only a retained report or one of our own verifiable answers can anchor 'why?'."""
+    turn = _previous(input_id)
+    if not turn:
         return False
+    prompt, body = turn
+    if prompt is None:
+        if topic:
+            return body in (_REPAIR + _plan(topic), _REPAIR + _TOOLS + _plan(topic))
+        return bool(body and body == _posted(run)) or body == correction(run)
+    if (
+        run
+        and run["reason"] == "daytime"
+        and body == _day_status(run)
+        and (_DAY.fullmatch(prompt) or _ACK.fullmatch(prompt))
+    ):
+        return True
+    if topic:
+        return bool(
+            (body == _plan(topic) and (_PICK.fullmatch(prompt) or _NEXT.fullmatch(prompt) or _PLAN.fullmatch(prompt)))
+            or (body == _reason_for_choice(topic) and (_PLAN.fullmatch(prompt) or _FOLLOW.fullmatch(prompt)))
+        )
+    if body in {
+        _summary(run),
+        "Good morning. " + _summary(run),
+        _OLDER + _summary(run),
+        _summary(run, short=True),
+        _miss(run),
+        *(_summary(run, engine=k, short=True) for k in practice.ENGINES),
+    }:
+        return bool(_ACK.fullmatch(prompt) or _FOLLOW.fullmatch(prompt))
     return False
+
+
+def _posted_gain(body):
+    """Rebuild the exact delivered result. A notice alone is never evidence."""
+    if not _CYCLE.match(body):
+        return ""
+    book = nightly.read()
+    if not nightly._always(book) or not nightly._permitted():
+        return ""
+    today = date.today().isoformat()
+    for run in reversed(book.get("cycles", [])):
+        if (
+            run["posted"]
+            and run["day"] <= today
+            and body.startswith(f"Practice cycle {run['cycle']} · {run['day']}\n")
+            and nightly.complete(run)
+            and any(nightly._gain(run, key) for key in practice.ENGINES)
+        ):
+            result = nightly.continuous_result(run)
+            return result if body == result and len(result) < 4000 else ""
+    return ""
 
 
 def _ongoing(input_id, *, explicit):
@@ -423,7 +443,17 @@ def _ongoing(input_id, *, explicit):
         if explicit:
             return status
         cycle = _CYCLE.match(status)
-        return status if cycle and _recent(None, input_id, cycle=cycle.group()) else ""
+        turn = _previous(input_id)
+        if not cycle or not turn:
+            return ""
+        prompt, body = turn
+        if prompt is not None:
+            if not (_ONGOING.fullmatch(prompt) or _ONGOING_FOLLOW.fullmatch(prompt) or _FOLLOW.fullmatch(prompt)):
+                return ""
+            # The next round may have finished while the user was typing.
+            if body.startswith(cycle.group()):
+                return status
+        return _posted_gain(body)
     except _ERRORS:
         return ""
 

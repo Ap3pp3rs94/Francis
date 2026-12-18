@@ -50,7 +50,7 @@ def member(node):
         or (
             node.parent == KEY and node.kind == "receipt" and bool(re.fullmatch("francis-brief-[a-f0-9]{24}", node.key))
         )
-        or (node.parent == KEY and node.kind == "receipt" and bool(lessons.topic(node.key)))
+        or lessons.member(node)
     )
 
 
@@ -58,6 +58,7 @@ def place(world, branches):
     # The same coordinates drive graph rendering, clicks and the projected overlay.
     if KEY in world and (KEY, False) in branches.get("francis", ()):
         world[KEY] = SLOT
+        lessons.place(world, branches)
 
 
 class LifeRows(panel.ActivityRows):
@@ -283,6 +284,9 @@ def _journal(update):
         items.extend(panel.Line("body", line) for line in outlook.system.describe())
     if outlook.topics:
         items.append(panel.Line("section", "PRACTICE", "", "CYAN"))
+        for goal in outlook.goals:
+            items.append(panel.Line("title", growth.TITLES[goal.topic]))
+            items.extend(panel.Line("body", line) for line in goal.describe())
         if outlook.continuous:
             items.append(panel.Line("title", growth.TITLES[outlook.continuous.topic]))
             items.extend(panel.Line("body", line) for line in outlook.continuous.describe())
@@ -506,7 +510,7 @@ class Feed(synapses.Feed):
             return (panel.Line("headline", "Journal unavailable"),), False
         if key != KEY:
             if topic := lessons.topic(key):
-                return lessons.lines(current.outlook, topic), False
+                return lessons.lines(current.outlook, topic, key), False
             for ident, title, _, lines, _ in current.briefs:
                 if key == ident:
                     return (panel.Line("headline", title), *lines), False
@@ -576,13 +580,20 @@ class Feed(synapses.Feed):
         overview.draw(c, w, h, frame, shift, synapses._point, self._shown[2], selected, now)
         self.motion.project(c, w, h, frame, shift, synapses._point, self._shown[2], now)
         self.motion.watch()
-        if current:
-            lessons.draw(c, w, h, frame, shift, selected, current.outlook, paths[0])
         self._cap_boxes = capview.draw(c, ui, w, h, frame, shift, selected, caps, self.blocked(w, h)) or ()
         if current:
+            boxes = lessons.draw(
+                c, w, h, frame, shift, selected, current.outlook, paths[0], ui, (*self.blocked(w, h), *self._cap_boxes)
+            )
+            self._cap_boxes = (*self._cap_boxes, *boxes)
             overview.brief_links(c, w, h, frame, shift, synapses._point, current.briefs)
         super().present(c, w, h, frame, shift, selected, ui, factory)
-        if current and self.focus[1] == "map" and lessons.topic(selected) in current.outlook.topics:
+        if (
+            current
+            and self.focus[1] == "map"
+            and lessons.available(current.outlook, selected)
+            and any(n.key == selected and lessons.member(n) for n in frame.get("nodes", ()))
+        ):
             self.focus = self.focus[0], "lesson." + lessons.topic(selected)
         if current and self.focus[1] == "map" and any(selected == b[0] for b in current.briefs):
             self.focus = self.focus[0], synapses.francis_focus.brief(selected, self.focus[0])
