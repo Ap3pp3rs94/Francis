@@ -130,6 +130,31 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 21:35Z - Retain and revisit synthetic training sets on the archive volume
+
+Roadmap area:
+P1_INTERFACE, P3_GOVERNANCE, P8_MEMORY and P9_OBSERVABILITY on the DGX Orb
+
+The [training archive](../../apps/dgx_orb/self-direction.md#encrypted-training-archive)
+uses the configured journal volume. It saves separate authenticated versions
+of synthetic study sets, test cases, scores and eligible weights. The next
+comparison of a skill can mix up to six previously studied pairs into its
+training set. Reply reads from local storage. The map follows actual copy
+and replay operations.
+
+Both builds passed 753 tests in 84 suites and four scenario dry runs each.
+Two encrypted versions passed installed read-back checks, including a
+retained timing adapter and a declined skill comparison without the rejected
+weights. A rehearsal reconstructed a 48-request set with 12 prior study
+examples and no test examples. A further 600 synthetic reconstructions
+preserved class balance and separation from the assessment.
+
+Remaining truthful gap:
+
+The rehearsal establishes input selection. It does not measure a future
+score gain. Recovery needs the original archive configuration, key and
+private tuning index. The removable volume alone cannot restore a model.
+
 ### 2026-12-18 21:31Z - Choose a daily Bolt training target from observed difficulties
 
 Roadmap area:

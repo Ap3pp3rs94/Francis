@@ -110,6 +110,16 @@ WEIGHT_RELOAD = """if hasattr(life_map, "lessons") and not hasattr(life_map.Snap
     _refresh_module(life_map)
 """
 
+TUNING_RELOAD = """if hasattr(life_map, "lessons") and "local.weight_store" not in life_map.capview.calls.LOCAL:
+    from importlib import reload as _refresh_module
+    _refresh_module(life_map.capview.calls)
+    _refresh_module(life_map.capview)
+    _refresh_module(life_map.lessons.records.cases)
+    _refresh_module(life_map.lessons.records)
+    _refresh_module(life_map.lessons)
+"""
+
+
 # Each anchor must be an entire, direct statement in its original scope.
 HOOKS = (
     (
@@ -126,6 +136,7 @@ HOOKS = (
         + LIVE_STEP_RELOAD
         + TIMING_RELOAD
         + WEIGHT_RELOAD
+        + TUNING_RELOAD
         + "_feed = life_map.Feed()\nactivity_rect = map_activity.activity_rect\n"
         "def activity_target(w,h,detail,x,y):\n    return map_activity.target(inspector_rect(w,h),detail,x,y)\n"
         "def enable_live_overlay():\n    _feed.enable()\n"

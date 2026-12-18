@@ -127,6 +127,16 @@ For a relevant ordinary Auto reply, the private Bolt worker can use the winning 
 
 Follow the live skill branch on the map or ask “What did you train today?” in Reply. The journal and skill panels show the most recent comparisons. A completed overnight result can join the regular morning report. `/life weights` explains the result and which skill the current evidence suggests next. `/life weights off` pauses training and use of these weights. The local journal file `skills-v1.json` holds up to 31 comparisons and at most one winning adapter per skill. `/life learning forget` removes the file along with the practice history.
 
+### Encrypted training archive
+
+With daily training enabled, `/life tuning on` opts into the existing [private archive volume](README.md#private-work-and-recovery). The worker verifies the mount and its volume marker. Each idle pass can save one version with the synthetic requests, test cases, scores and any winning adapter still available. A rejected update contributes only its exercises and scores. Conversation text and personal feedback stay out of the bundles. Encrypted files have opaque names and fixed sizes. File counts and timestamps are visible.
+
+The worker confirms a copy by reopening and authenticating it. `/life tuning` gives the historical count from the private index without waiting for the disk. A failed copy backs off for 15 minutes and gives other pending versions a turn. If the volume stays offline, the local comparison window still holds only 31 daily results and the latest retained weights per skill. Previously saved versions on the drive are independent of that window.
+
+When a skill comes up again, Francis can reuse up to six pairs of previously studied requests within his 48-example budget. He verifies the old examples against their local generator. Held-out tests stay out of training. An unavailable or invalid copy leaves the fresh training set intact. Reply uses only the active local weights. The map marks storage and review only during those operations.
+
+For read-only recovery, `francis_tuning.recover(day, topic)` returns the authenticated bundle for an ISO date and one of the six skill identifiers or `timing`. Recovery requires the original volume, private archive configuration, archive key and local `tuning-v1.json` index. Protect these files separately. Recovery never activates a model. `/life tuning off` pauses copies and replay. `/life timing off` retires the timing recovery key. `/life learning forget` deletes the local tuning index and its recovery keys. The encrypted files remain on the volume.
+
 ### Ongoing practice and system checks
 
 Use `/life learning on` and then `/life learning always` with the local timer installed. While Francis is running, each idle check can start one six-example round in Auto. An active chat, pending question, private task, pause, mute, snooze or missing permission takes priority. A message during practice interrupts the round. Completed rounds stay saved. A warm model reserved for Reply takes priority without counting as a practice failure. A model must fit with memory to spare. Scheduled lessons get the first available slot. Quiet hours allow silent practice and delay messages.

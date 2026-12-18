@@ -28,6 +28,8 @@ _WEIGHTS = {
     "weight_examples": "Studying requests",
     "weight_fit": "Training weights",
     "weight_test": "Testing weights",
+    "weight_store": "Saving training record",
+    "weight_replay": "Reviewing prior examples",
     "weight_apply": "Using learned check",
 }
 

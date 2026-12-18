@@ -111,6 +111,13 @@ def configure(enabled):
             old = None
         if enabled and old and old["enabled"]:
             return True
+        if not enabled:
+            import francis_tuning as tuning
+
+            try:
+                tuning.forget_timing()
+            except tuning._ERRORS:
+                pass
         cursor = max((run["cycle"] for run in (book or {}).get("cycles", ())), default=0)
         _save(
             dict(

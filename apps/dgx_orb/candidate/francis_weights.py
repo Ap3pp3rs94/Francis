@@ -12,6 +12,7 @@ import time
 
 import francis_discretion as timing
 import francis_skill_model as skills
+import francis_tuning as tuning
 from francis_skill_record import _decode, _proof, _save, read, won
 
 nightly, practice, calls = timing.nightly, timing.practice, timing.calls
@@ -101,7 +102,10 @@ def calculate(w, job, token):
     deadline = time.monotonic() + 95
     try:
         with calls.running("lesson.weights." + topic):
-            vector = skills.train(plan["day"], topic, prior, deadline)
+            replay = tuning.replay(topic, plan["day"])
+            if replay:
+                plan = dict(plan, replay=replay)
+            vector = skills.train(plan["day"], topic, prior, deadline, replay=replay)
             scores = skills.evaluate(plan["day"], topic, prior, vector, deadline)
         receipt = dict(proof=dict(plan, scores=scores), vector=base64.b64encode(vector).decode() if won(scores) else "")
         print(json.dumps(receipt, separators=(",", ":")), flush=True)
@@ -124,6 +128,10 @@ def _commit(w, data, plan, stamp, result):
         row = result["proof"]
         _proof(row)
         topic = plan["topic"]
+        if "replay" in row:
+            if not tuning.allows_replay(topic, row["replay"]):
+                return False
+            plan = dict(plan, replay=row["replay"])
         if (
             row != dict(plan, scores=row["scores"])
             or len(row["scores"]) != 2 + int(topic in data["active"])
@@ -233,6 +241,7 @@ def describe(row):
     return (
         _why(row)
         + f" I trained a small Bolt adapter for {nightly._TOPICS[row['topic']]} on 48 synthetic requests. "
+        + (f"I revisited study examples from {row['replay']}. " if "replay" in row else "")
         + f"I practiced deciding whether to {first} or {second}. "
         + f"On 24 separate examples I chose the intended check {before} times before training and {after} afterward. "
         + decision
@@ -269,6 +278,8 @@ def summary():
                     ("fit", "adjusting weights"),
                     ("test", "comparing weights on held-out examples"),
                     ("apply", "using a learned check"),
+                    ("replay", "reviewing earlier examples"),
+                    ("store", "saving a training record"),
                 ):
                     if "local.weight_" + key in keys:
                         return f"I’m {action} for {title}."

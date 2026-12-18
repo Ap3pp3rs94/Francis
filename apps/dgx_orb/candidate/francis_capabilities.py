@@ -26,6 +26,8 @@ LOCAL = {
     "local.weight_examples": "Study synthetic requests",
     "local.weight_fit": "Train skill weights",
     "local.weight_test": "Test skill weights",
+    "local.weight_store": "Save encrypted training record",
+    "local.weight_replay": "Review prior study examples",
     "local.weight_apply": "Use learned check",
     "local.recall": "Recall conversation",
     "local.inference": "Local inference",

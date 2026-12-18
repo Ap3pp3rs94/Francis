@@ -185,6 +185,23 @@ def examples(day, topic, *, exam):
                 yield body, label
 
 
+def training(day, topic, source=""):
+    today = list(examples(day, topic, exam=False))
+    if not source:
+        return today
+    # Preserve the six templates, class balance and 48-example budget.
+    # A previously studied pair replaces one pair only when both are new.
+    old = list(examples(source, topic, exam=False))
+    present = {q for q, _ in today}
+    for start in range(0, 48, 8):
+        for j in range(start, start + 6, 2):
+            pair = old[j : j + 2]
+            if not any(q in present for q, _ in pair):
+                today[start + 6 : start + 8] = pair
+                break
+    return today
+
+
 def prompt(topic, body):
     a, b = SKILLS[topic].distinction
     return f"I am Francis. Which check matters first for this request? A to {a}, B to {b}.\nRequest: {body}\nChoice:"

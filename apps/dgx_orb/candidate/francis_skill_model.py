@@ -48,9 +48,9 @@ def _add(base, delta):
     return [a + b for a, b in zip(base, struct.unpack("<4096f", delta), strict=True)]
 
 
-def train(day, topic, prior, deadline):
+def train(day, topic, prior, deadline, *, replay=""):
     base = model.frozen()
-    items = list(cases.examples(day, topic, exam=False))
+    items = cases.training(day, topic, replay)
     with Session(deadline) as session, calls.running("local.weight_examples"):
         calls.activity.emit("model", "reading", engine="bolt")
         hidden = []

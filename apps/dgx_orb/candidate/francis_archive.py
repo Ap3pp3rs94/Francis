@@ -53,9 +53,8 @@ def _check_mount(mount, folder, volume):
 
 
 @contextmanager
-def _archive(work):
-    if not state._valid_work(work) or work["status"] != "saved":
-        raise ValueError
+def _volume():
+    """Pin the already provisioned archive and verify its volume marker."""
     state._root()
     with ExitStack() as stack:
         root = _directory(stack, state.ROOT)
@@ -81,6 +80,14 @@ def _archive(work):
         drive = _directory(stack, mount)
         folder = _directory(stack, "archive-v1", _directory(stack, "Francis", drive))
         _check_mount(mount, folder, volume)
+        yield root, folder, mount, volume, key
+
+
+@contextmanager
+def _archive(work):
+    if not state._valid_work(work) or work["status"] != "saved":
+        raise ValueError
+    with _volume() as (root, folder, mount, volume, key):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
         # Bind the original identity without storing it on the removable medium.

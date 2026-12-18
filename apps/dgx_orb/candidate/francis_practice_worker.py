@@ -498,8 +498,11 @@ def scheduled():
     except timing._ERRORS:
         pass  # Never turn a missing judgment into permission to interrupt.
     if not defer:
+        import francis_tuning as tuning
         import francis_weights as weights
 
+        if _enabled() and timing._unoccupied():
+            tuning.sync()
         try:
             if weights.check(sys.modules[__name__]):
                 return

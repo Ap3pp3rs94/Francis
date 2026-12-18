@@ -1,8 +1,10 @@
 """Exercise the optional encrypted journal copy on mock mounts in disposable directories."""
 
+import base64
 import hashlib
 import json
 import os
+import struct
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -12,6 +14,9 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "candidate"))
 import francis_archive as archive
 import francis_life_state as state
+import francis_tuning as tuning
+import francis_nightly as nightly
+import francis_discretion as timing
 
 try:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -224,6 +229,132 @@ class JournalArchive(unittest.TestCase):
 
         with patch.object(archive, "_publish", side_effect=corrupt):
             self.reject()
+
+    def training(self, *, keep=True):
+        self.enterContext(patch.object(tuning.calls.activity, "ROOT", self.home / "activity"))
+        self.enterContext(patch.object(nightly, "_permitted", return_value=True))
+        self.enterContext(patch.object(nightly, "read", return_value=dict(enabled=True, always=True)))
+        self.day = "2026-03-10"
+        self.next = "2026-03-11"
+        self.vector = base64.b64encode(struct.pack("<4096f", 0.01, *([0.0] * 4095))).decode()
+        scores = ["10" * 12, "11" * 12 if keep else "01" * 12]
+        self.row = dict(
+            day=self.day, source=self.day, topic="constraints", reason="feedback", count=1, total=0, scores=scores
+        )
+        active = {"constraints": dict(proof=self.row, vector=self.vector)} if keep else {}
+        self.state = dict(
+            enabled=True, id="a" * 32, first=self.day, retry=0, pending=None, history=[self.row], active=active
+        )
+        tuning.records._save(self.state)
+        self.assertFalse(tuning.sync())
+        self.assertTrue(tuning.configure(True))
+
+    @unittest.skipUnless(AESGCM, "optional AES-GCM unavailable")
+    def test_training_bundle_is_opaque_and_reuses_only_verified_study_pairs(self):
+        self.training()
+        self.assertTrue(tuning.sync())
+        self.assertFalse(tuning.sync())
+        (copy,) = self.blobs()
+        self.assertRegex(copy.name, "^[0-9a-f]{64}$")
+        self.assertEqual(len(copy.read_bytes()), tuning._SIZE + 28)
+        self.assertNotIn(b"constraints", copy.read_bytes())
+        pack = tuning.recover(self.day, "constraints")
+        self.assertEqual(pack["vector"], self.vector)
+        self.assertEqual(pack["scores"], self.row["scores"])
+        self.assertNotIn("feedback", json.dumps(pack))
+        self.assertEqual(tuning.replay("constraints", self.day), "")
+        self.assertEqual(tuning.replay("numbers", self.next), "")
+        prior = tuning.replay("constraints", self.next)
+        self.assertEqual(prior, self.day)
+        today = tuning.cases.training(self.next, "constraints")
+        mixed = tuning.cases.training(self.next, "constraints", prior)
+        borrowed = set(mixed) - set(today)
+        self.assertGreater(len(borrowed), 0)
+        self.assertLessEqual(len(borrowed), 12)
+        self.assertTrue(borrowed <= set(map(tuple, pack["study"])))
+        self.assertFalse(set(mixed) & set(map(tuple, pack["exam"])))
+        self.assertEqual(len(set(mixed)), 48)
+        self.assertEqual(sum(b for _, b in mixed), 24)
+        self.assertTrue(tuning.configure(False))
+        self.assertFalse(tuning.replay("constraints", self.next))
+        self.assertTrue(tuning.configure(True))
+        self.assertTrue(nightly.forget())
+        self.assertIsNone(tuning._read())
+        self.assertIsNone(tuning.recover(self.day, "constraints"))
+
+    @unittest.skipUnless(AESGCM, "optional AES-GCM unavailable")
+    def test_declined_weights_excluded_and_altered_archive_does_not_enter_training(self):
+        self.training(keep=False)
+        self.assertTrue(tuning.sync())
+        self.assertEqual(tuning.recover(self.day, "constraints")["vector"], "")
+        (copy,) = self.blobs()
+        raw = bytearray(copy.read_bytes())
+        raw[-1] ^= 1
+        copy.write_bytes(raw)
+        self.assertFalse(tuning.replay("constraints", self.next))
+        self.assertFalse(tuning.sync())
+        self.assertEqual(copy.read_bytes(), raw)
+        self.assertEqual(tuning.records.read(), self.state)
+
+    def test_missing_training_volume_backs_off_without_local_fallback(self):
+        self.training()
+        self.probe.return_value = False
+        self.assertFalse(tuning.sync())
+        self.assertEqual(self.blobs(), [])
+        self.assertFalse(tuning._read()["entries"])
+        self.assertIn("retry", tuning.status())
+        self.assertEqual(tuning.records.read(), self.state)
+        self.assertFalse(tuning.replay("constraints", self.next))
+
+    @unittest.skipUnless(AESGCM, "optional AES-GCM unavailable")
+    def test_distinct_timing_key_and_verified_readback(self):
+        self.training()
+        scores = ["01" * 14, "11" * 14]
+        test = dict(
+            day=self.day, scores=scores, vector=self.vector, checksum=timing._digest([self.day, scores, self.vector])
+        )
+        timing._save(dict(id="b" * 32, enabled=True, cursor=0, last="", retry=0, decision="", test=test))
+        self.assertTrue(tuning.sync())
+        self.assertTrue(tuning.sync())
+        self.assertEqual(len(self.blobs()), 2)
+        with patch.object(timing, "read", return_value=None):
+            self.assertEqual(tuning.recover(self.day, "timing")["vector"], self.vector)
+        self.assertEqual(tuning.recover(self.day, "timing")["vector"], self.vector)
+        self.assertIn("2 encrypted", tuning.status())
+        timing.configure(False)
+        self.assertIsNone(tuning.recover(self.day, "timing"))
+        self.assertEqual(tuning.recover(self.day, "constraints")["vector"], self.vector)
+
+    @unittest.skipUnless(AESGCM, "optional AES-GCM unavailable")
+    def test_unsuccessful_copy_yields_to_new_day_after_backoff(self):
+        self.training(keep=False)
+        self.state["history"].append(dict(self.row, day=self.next))
+        tuning.records._save(self.state)
+        with patch.object(tuning, "_copy", side_effect=ValueError):
+            self.assertFalse(tuning.sync())
+        self.assertFalse(tuning.sync())
+        with patch.object(tuning.time, "time", return_value=tuning._read()["retry"] + 1):
+            self.assertTrue(tuning.sync())
+        self.assertIsNone(tuning.recover(self.day, "constraints"))
+        self.assertIsNotNone(tuning.recover(self.next, "constraints"))
+
+    @unittest.skipUnless(AESGCM, "optional AES-GCM unavailable")
+    def test_disconnect_and_revocation_before_index_commit(self):
+        self.training()
+        publish = archive._publish
+
+        def disable(*args):
+            publish(*args)
+            tuning.configure(False)
+
+        with patch.object(archive, "_publish", side_effect=disable):
+            self.assertFalse(tuning.sync())
+        self.assertFalse(tuning._read()["entries"])
+        self.assertTrue(tuning.configure(True))
+        self.assertTrue(tuning.sync())
+        self.assertEqual(len(self.blobs()), 1)
+        self.marker.write_text("b" * 32)
+        self.assertFalse(tuning.replay("constraints", self.next))
 
 
 if __name__ == "__main__":

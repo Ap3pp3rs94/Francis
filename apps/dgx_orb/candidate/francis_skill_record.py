@@ -61,7 +61,9 @@ def _proof(row):
         or any(not re.fullmatch("[01]{24}", bits) for bits in row["scores"])
     ):
         raise ValueError
-    _plan_fields({key: value for key, value in row.items() if key not in ("scores", "morning")})
+    _plan_fields({key: value for key, value in row.items() if key not in ("scores", "morning", "replay")})
+    if "replay" in row and (not _day(row["replay"]) or row["replay"] >= row["day"]):
+        raise ValueError
 
 
 def _decode(item):

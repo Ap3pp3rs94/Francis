@@ -257,7 +257,7 @@ def forget():
         return False
     try:
         removed = False
-        for name in (_NAME, "system-review.json", "timing-v1.json", "skills-v1.json"):
+        for name in (_NAME, "system-review.json", "timing-v1.json", "skills-v1.json", "tuning-v1.json"):
             try:
                 (state.ROOT / name).unlink()
                 removed = True
