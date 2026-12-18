@@ -71,8 +71,9 @@ Ask **“What time is it?”** for the local clock on the Spark. It also supplie
 | `/life time` | Compare the local and review clocks |
 | `/life work on`, `/life work off` or `/life work` | Enable private work, stop it or read the results |
 | `/life learning` or “What did you learn?” | See retained lessons and measured automatic preload outcomes |
-| “What did you learn overnight?” | See the dated correction lesson and the results available so far |
-| `/life learning forget` | Clear the local preload samples and correction lesson, including any selected method |
+| “What did you learn overnight?” | See the selected skill, why Francis chose it and the measured results |
+| `/life learning on` or `/life learning off` | Enable or pause nightly learning and its reports. The local timer must be installed. |
+| `/life learning forget` | Stop the routine and clear practice records, learned methods and local preload samples. Delivered messages remain in Reply. |
 | `/life archive` | Recheck the encrypted copy of the latest saved brief |
 | `/life next` | Request an earlier review if there’s new evidence |
 | `/life pause` or `/life resume` | Freeze or continue the review clock and background work |
@@ -88,9 +89,21 @@ With private work enabled, a fresh review can reuse a verified finding on the sa
 
 The automatic preload predictor keeps up to 64 local timing samples and hashed turn references. It checks that both turns remain complete and adjacent in the same Reply session within two minutes. Three or more matching transitions with at least three quarters of the recent votes can change whether the alternate model is prepared. A manual selection still wins. The measurements cover preparation and prediction matches. They cannot by themselves establish a speed improvement.
 
+### Nightly practice
+
+After midnight, Francis chooses one skill from the previous calendar day in Spark local time. He looks for corrections, focused retries and specific uncertainty in ordinary Auto conversations. He also checks dated reviews for missed forecasts. These are clues about where practice could help. A change of plan alone does not prove an error.
+
+The five skills cover corrections, multiple requirements, calculations and units, separating evidence from assumptions, and matching names or versions to the right subject. Francis gives explicit feedback the most weight, followed by a missed forecast, a retry and uncertainty. Repeated clues add up. Without a clear signal he can recheck a missed exercise from the last morning once, then choose a skill he has checked least recently. The report explains the choice.
+
+For each qualifying turn Francis retains the local date, a hash of a random message identifier and two category labels. He checks for a completed, retained Reply pair before using a signal. At most 256 recent signals and 31 daily results are kept in the private journal. Rolling over removes processed signals. Each model keeps separate evidence for its best verified method on each skill. No transcript or generated advice goes into this record.
+
+Qwen and Bolt practice on dated fictional examples, then test one alternative against their current approach on six separate examples. The alternative must keep every previously correct detail across both sets and improve the fresh test. A passing method can guide relevant Auto conversations. Model weights, manual overrides, permissions and tools stay unchanged.
+
+The [user timer](README.md#nightly-practice) checks every ten minutes. Silent practice runs between midnight and 7 AM when the Orb is idle. Sending a chat takes priority. From 7 AM Francis can post one local report in Reply. Quiet hours delay messages. Muting, snoozing, pausing the journal, disabling private work or turning off chat context suspend the routine. After an interruption Francis can retry delivery that day. He reports incomplete rounds honestly and skips backlogs from earlier days.
+
 ### Overnight correction practice
 
-An optional one-night lesson tests whether Francis keeps the rest of a plan intact after a correction. Both Qwen and Bolt receive the same fictional exchanges through Reply’s history selector, including synthetic model switches. The exercises use no personal messages, tools or live desktop context. Each answer has two exact checks, one for the new value and one for a detail that should stay unchanged.
+A separate one-night option tests whether Francis keeps the rest of a plan intact after a correction. Both Qwen and Bolt receive the same fictional exchanges through Reply’s history selector, including synthetic model switches. The exercises use no personal messages, tools or live desktop context. Each answer has two exact checks, one for the new value and one for a detail that should stay unchanged.
 
 Francis measures the original approach, then compares two fixed instructions on six examples. One limits corrections to the subject and field that changed. The other traces each value to its latest confirmation. He picks a candidate before testing it on six different examples. For each model, the candidate must preserve every previously correct detail in both sets and improve the fresh result. Only then can the instruction guide ordinary Auto replies with a correction in their selected history. Model weights, manual selection and tool access stay unchanged.
 

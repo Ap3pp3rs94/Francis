@@ -100,7 +100,7 @@ def _lock(create):
         os.close(fd)
 
 
-def _verified(rows, body=None, input_id=None):
+def _verified(rows, body=None, input_id=None, *, limit=_LIMIT):
     """Match only retained, unambiguous adjacent exchanges. No replay of old text."""
     before = sources._snapshot(CHAT)
     with closing(sqlite3.connect(CHAT.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=0)) as db:
@@ -117,7 +117,7 @@ def _verified(rows, body=None, input_id=None):
             raise ValueError
         recent = db.execute(
             "SELECT id,author,status,reply_to,expires,input_id FROM message ORDER BY id DESC LIMIT ?",
-            (2 * _LIMIT + 2,),
+            (2 * limit + 2,),
         ).fetchall()
     if before != sources._snapshot(CHAT):
         raise ValueError

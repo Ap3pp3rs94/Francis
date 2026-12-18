@@ -44,30 +44,39 @@ def _validate(data):
 
 
 def read():
+    return _read_private(_NAME, 4096, _validate)
+
+
+def _read_private(name, limit, validate):
     try:
         state._root()
-        fd = os.open(state.ROOT / _NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(state.ROOT / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return None
     with os.fdopen(fd, "rb") as stream:
         state._check(os.fstat(fd))
-        raw = stream.read(4097)
-    if len(raw) > 4096:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
         raise ValueError
-    data = json.loads(raw)
-    _validate(data)
+    data = json.loads(raw, object_pairs_hook=state.sources._unique)
+    validate(data)
     return data
 
 
 def _save(data):
     _validate(data)
+    _write_private(_NAME, data)
+
+
+def _write_private(name, data):
+    state._root()
     with tempfile.NamedTemporaryFile(dir=state.ROOT, delete=False) as stream:
         tmp = Path(stream.name)
         try:
             stream.write(json.dumps(data, separators=(",", ":")).encode())
             stream.flush()
             os.fsync(stream.fileno())
-            os.replace(tmp, state.ROOT / _NAME)
+            os.replace(tmp, state.ROOT / name)
         finally:
             tmp.unlink(missing_ok=True)
 
@@ -100,14 +109,15 @@ def _preserves(before, after):
     return all(a <= b for a, b in zip(before, after, strict=True))
 
 
-def winner(scores):
+def winner(scores, prior=""):
     """Freeze the choice using only the first six conversations. Ties favor scope."""
-    return max(TACTICS, key=lambda key: (_preserves(scores["base"], scores[key]), scores[key].count("1")))
+    candidates = (key for key in TACTICS if key != prior)
+    return max(candidates, key=lambda key: (_preserves(scores["base"], scores[key]), scores[key].count("1")))
 
 
-def adopted(scores):
+def adopted(scores, prior=""):
     if "transfer" in scores:
-        key = winner(scores)
+        key = winner(scores, prior)
         if (
             _preserves(scores["base"], scores[key])
             and _preserves(scores["check"], scores["transfer"])

@@ -10,6 +10,7 @@ import time
 import francis_life_state as state
 import francis_journal_work as work
 import francis_models as models
+import francis_nightly as nightly
 import francis_practice as practice
 import francis_private_model as pm
 import francis_routes as routes
@@ -17,7 +18,7 @@ from francis_warm import STOP
 
 _ERRORS = (*state._ERRORS, pm.PrivateUnavailable)
 _COMMAND = re.compile(
-    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|forget|time|work(?: on| off)?|archive|learning(?: forget)?))?[.!?]?",
+    r"/(?:life|journal)(?: (start|pause|resume|journal|next|help|forget|time|work(?: on| off)?|archive|learning(?: forget| on| off)?))?[.!?]?",
     re.I,
 )
 _ASK = re.compile(
@@ -32,7 +33,7 @@ _HELP = (
     "of new evidence, /life pause or /life resume for background work, and /life forget to clear my proposals. "
     "Use /life work on for ATOM public reads, local evidence checks and private files, /life work off to stop those "
     "actions and /life work to see results. Use /life learning for verified lessons and preload timing. "
-    "Use /life archive to verify the latest encrypted copy."
+    "Use /life learning on or /life learning off for nightly practice and /life archive to verify the latest encrypted copy."
 )
 _ROLE = (
     "You are Francis, a local AI assistant in an Orb. Stay strictly within the supplied record. "
@@ -437,13 +438,21 @@ def handle(text):
             return _HELP
         if command == "archive":
             return work.archive.summary()
-        if command in ("learning", "learning forget") or "learn" in text.lower():
+        if command.startswith("learning") or "learn" in text.lower():
+            if command in ("learning on", "learning off"):
+                nightly.configure(command == "learning on")
+                if command == "learning off":
+                    return "I paused nightly learning and its morning reports. I kept the verified results."
+                return "Nightly practice is enabled for the next day. It needs the local timer, private work and Auto mode."
             if command == "learning forget":
+                removed = nightly.forget()
                 cleared = practice.forget()
-                return routes.forget() + (" I cleared my correction lesson." if cleared else "")
-            lesson = practice.summary()
+                return routes.forget() + (
+                    " I cleared the practice records and stopped nightly learning." if removed or cleared else ""
+                )
+            lesson = nightly.summary() or practice.summary()
             if re.search(r"\b(?:overnight|last night)\b", text, re.I):
-                return lesson or "I have no overnight correction lesson on record."
+                return lesson or "I have no overnight lesson on record."
             return "\n".join(filter(None, [lesson, routes.summary(), *lessons()]))
         if command != "start" and not state.read():
             return "My journal is not running. Use /life start to enable reviews of recorded work."

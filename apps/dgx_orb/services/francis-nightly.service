@@ -1,0 +1,14 @@
+[Unit]
+Description=Francis private nightly practice and morning Reply
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB %h/.local/share/francis/orb-desktop-bridge/candidate/francis_practice_worker.py --nightly
+UMask=0077
+NoNewPrivileges=true
+LimitCORE=0
+TimeoutStartSec=150s
+TimeoutStopSec=6s
+KillMode=control-group
+StandardOutput=null
+StandardError=null

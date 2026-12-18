@@ -52,6 +52,19 @@ An optional second copy uses the system Python package `cryptography` and a sepa
 
 Keep the key, configuration and private `recovery` records separate from the drive. The archive reader accepts a saved recovery record and returns bytes only after authentication and digest verification. Keep all runtime data out of Git.
 
+### Nightly practice
+
+On a configured Spark with an active journal, private work and chat context, install the user timer from this folder.
+
+```sh
+install -Dm600 services/francis-nightly.service ~/.config/systemd/user/francis-nightly.service
+install -Dm600 services/francis-nightly.timer ~/.config/systemd/user/francis-nightly.timer
+systemctl --user daemon-reload
+systemctl --user enable --now francis-nightly.timer
+```
+
+Use `/life learning on` in Reply to [enable nightly practice](self-direction.md#nightly-practice). The first report is due the following morning. Keep the Spark awake and signed in with Francis running in Auto. The timer checks every ten minutes. A check outside an eligible window does no inference. Use `/life learning off` to pause this routine or `systemctl --user disable --now francis-nightly.timer` to remove its schedule.
+
 ### Live update tracking
 
 Wrap each actual operation from this folder in `/usr/bin/python3 -IB track.py`. Use `test -- COMMAND`, `install -- COMMAND` and `push -- COMMAND` for their respective processes. Use `verify FULL_COMMIT INSTALLED_RENDERER -- CHECK_COMMAND` with an installation check that compares deployed source and live renderer status. Use `remote FULL_COMMIT` to compare the exact remote main revision. The wrapper never initiates a push on its own. An untracked operation produces no progress receipt. A failed, interrupted or expired step cannot set a successful revision.

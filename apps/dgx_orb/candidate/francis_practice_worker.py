@@ -1,4 +1,4 @@
-"""A dated, local correction lesson. Each timer tick runs at most one six-case batch."""
+"""Local single-night or recurring practice. Each timer tick runs at most one six-case batch."""
 
 from contextlib import closing
 from datetime import date, datetime, time as local_time
@@ -20,6 +20,7 @@ from francis_initiative import Initiative, _quiet  # noqa: E402
 import francis_life_state as state  # noqa: E402
 import francis_life_worker as watcher  # noqa: E402
 import francis_models as models  # noqa: E402
+import francis_nightly as nightly  # noqa: E402
 import francis_practice as lesson  # noqa: E402
 from francis_practice_cases import CASES, matches  # noqa: E402
 import francis_private_model as pm  # noqa: E402
@@ -38,8 +39,11 @@ def due(data, now):
         return None
     morning = datetime.combine(date.fromisoformat(data["day"]), local_time())
     minutes = (now - morning).total_seconds() / 60
+    recurring = "topic" in data
+    if recurring and not 0 <= minutes < 1440:
+        return None
     if minutes >= 420:
-        return "report" if minutes < 540 else None
+        return "report" if recurring or minutes < 540 else None
     count = sum(minutes >= start for start in (-120, 30, 120, 240, 300))
     # Give each model a turn even when its peer is unavailable for the entire night.
     order = lesson.ENGINES[:: -1 if int(minutes // 10) % 2 else 1]
@@ -50,7 +54,7 @@ def due(data, now):
     return None
 
 
-def _enabled():
+def _enabled(*, need_auto=True):
     journal = state.read()
     return bool(
         journal
@@ -58,11 +62,11 @@ def _enabled():
         and not journal["paused_at"]
         and not state.current(journal)
         and state.watching()
-        and models.read("mode") == "auto"
+        and (not need_auto or models.read("mode") == "auto")
     )
 
 
-def _allowed():
+def _allowed(*, silent=False):
     settings = Initiative(state.sources.CHAT.parent)
     prefs = settings.prefs
     now = time.time()
@@ -71,7 +75,7 @@ def _allowed():
         and prefs.chat_context
         and not prefs.muted
         and now >= prefs.snoozed_until
-        and not _quiet(prefs, now)
+        and (silent or not _quiet(prefs, now))
     )
 
 
@@ -85,9 +89,14 @@ def _free():
 
 
 def _current(data, task, *, running=False):
-    if not watcher._available(time.monotonic(), checking_model=running) or not _enabled() or not _allowed():
+    recurring = "topic" in data
+    if (
+        not watcher._available(time.monotonic(), checking_model=running)
+        or not _enabled(need_auto=not recurring or task != "report")
+        or not _allowed(silent=recurring and task != "report")
+    ):
         return False
-    if lesson.read() != data or not _free():
+    if (nightly.current() if recurring else lesson.read()) != data or not _free():
         return False
     # Once admitted, the worker keeps its slot across a ten-minute timer boundary.
     pending = due(data, datetime.now())
@@ -100,11 +109,18 @@ def _current(data, task, *, running=False):
     )
 
 
-def _test(model, engine, step, rows, deadline):
+def _test(model, engine, step, rows, deadline, run=None):
     import francis_bolt_chat as chat
 
-    key = lesson.winner(rows) if step == "transfer" else step
-    cases = CASES[6:] if step in ("check", "transfer") else CASES[:6]
+    prior_key = run["prior"][engine] if run and "topic" in run else ""
+    key = lesson.winner(rows, prior_key) if step == "transfer" else step
+    bank, tactics = CASES, lesson.TACTICS
+    if run and "topic" in run:
+        bank = nightly.drills.cases(run["topic"], run["day"])
+        tactics = nightly.drills.TACTICS[run["topic"]]
+        if step in ("base", "check"):
+            key = prior_key
+    cases = bank[6:] if step in ("check", "transfer") else bank[:6]
     bits = []
     for case in cases:
         # Exercise the same transparent switch boundary as Reply without changing the user's model.
@@ -123,8 +139,8 @@ def _test(model, engine, step, rows, deadline):
             conversation=False,
             synthetic=True,
         )
-        if key in lesson.TACTICS:
-            messages[0]["content"] += "\n" + lesson.TACTICS[key]
+        if key in tactics:
+            messages[0]["content"] += "\n" + tactics[key]
         remaining = deadline - time.monotonic()
         if remaining < 1:
             raise ValueError
@@ -153,8 +169,8 @@ def _test(model, engine, step, rows, deadline):
     return "".join(bits)
 
 
-def _batch(engine, step):
-    data = lesson.read()
+def _batch(engine, step, *, recurring=False):
+    data = nightly.current() if recurring else lesson.read()
     if not data or not _current(data, (engine, step)):
         return 1
     deadline = time.monotonic() + _LIMIT
@@ -164,7 +180,7 @@ def _batch(engine, step):
         with pm.PrivateModel(engine, deadline) as model:
             activity.emit("model", _PHASE[step], engine=engine)
             model.reuse_prefix = True
-            bits = _test(model, engine, step, data["scores"][engine], deadline)
+            bits = _test(model, engine, step, data["scores"][engine], deadline, data)
         print(bits, end="", flush=True)
         return 0
     finally:
@@ -173,7 +189,8 @@ def _batch(engine, step):
 
 def _supervise(data, task):
     python = "/usr/bin/python3"
-    cmd = [python, "-IB", "-c", pm._LAUNCH, str(os.getpid()), python, "-IB", str(_HERE), "--batch", *task]
+    action = "--night-batch" if "topic" in data else "--batch"
+    cmd = [python, "-IB", "-c", pm._LAUNCH, str(os.getpid()), python, "-IB", str(_HERE), action, *task]
     deadline = time.monotonic() + _LIMIT
     with subprocess.Popen(
         cmd,
@@ -204,14 +221,14 @@ def _supervise(data, task):
 
 def _post(data):
     chat = state.sources.CHAT
-    message = lesson.report(data)
+    message = nightly.report(data) if "topic" in data else lesson.report(data)
     inbox = OrbMessages(chat.parent.parent)
     if inbox.file != chat:
         raise ValueError
     with inbox._transaction() as db:
         if (
             db.execute(_BUSY, (time.time(),)).fetchone()
-            or not _enabled()
+            or not _enabled(need_auto="topic" not in data)
             or not _allowed()
             or not watcher._available(time.monotonic())
             or due(data, datetime.now()) != "report"
@@ -225,8 +242,24 @@ def _post(data):
     return True
 
 
-def tick():
-    data = lesson.read()
+def tick(*, recurring=False):
+    if recurring:
+        book = nightly.read()
+        now = datetime.now()
+        if not book or not book["enabled"] or book["first"] > now.date().isoformat():
+            return False
+        data = nightly.current()
+        if not data or data["day"] < now.date().isoformat():
+            if (
+                not _enabled(need_auto=now.hour < 7)
+                or not _allowed(silent=now.hour < 7)
+                or not watcher._available(time.monotonic())
+                or not _free()
+            ):
+                return False
+            data = nightly.begin(now.date())
+    else:
+        data = lesson.read()
     task = due(data, datetime.now())
     if not task:
         return False
@@ -250,7 +283,10 @@ def tick():
         else:
             engine, step = task
             data["scores"][engine][step] = bits
-        lesson._save(data)
+        if recurring:
+            nightly.save_run(data)
+        else:
+            lesson._save(data)
         return True
     finally:
         os.close(fd)
@@ -261,8 +297,17 @@ def main(args):
         lesson.enroll(date.fromisoformat(args[1]))
     elif args == ["--tick"]:
         tick()
-    elif len(args) == 3 and args[0] == "--batch" and args[1] in lesson.ENGINES and args[2] in lesson.STEPS:
-        return _batch(*args[1:])
+    elif args == ["--nightly"]:
+        tick(recurring=True)
+    elif args == ["--enable-nightly"]:
+        nightly.configure(True)
+    elif (
+        len(args) == 3
+        and args[0] in ("--batch", "--night-batch")
+        and args[1] in lesson.ENGINES
+        and args[2] in lesson.STEPS
+    ):
+        return _batch(*args[1:], recurring=args[0] == "--night-batch")
     else:
         return 2
     return 0

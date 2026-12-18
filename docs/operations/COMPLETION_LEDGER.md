@@ -130,6 +130,17 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 - Nightly practice from daily feedback
+
+[Nightly practice](../../apps/dgx_orb/self-direction.md#nightly-practice)
+can select one of five skills from retained Auto feedback and dated forecast
+outcomes, compare fixed methods on separate synthetic examples and deliver
+one local morning report. Temporary inbox checks covered day boundaries,
+deleted replies, interruptions, repeat delivery and retention of proven
+methods. Both Orb configurations passed 543 checks and four scenario dry
+runs each. The recurring timer and its first eligible date were verified
+locally. The first full recurring overnight run remains unobserved.
+
 ### 2026-12-17 - Optional overnight correction practice
 
 The [local lesson](../../apps/dgx_orb/self-direction.md#overnight-correction-practice)

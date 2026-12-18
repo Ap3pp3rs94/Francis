@@ -473,8 +473,11 @@ def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversat
             "Never infer the current selection or active work from earlier messages."
         )
         if not STOP.exists():
-            if choice.automatic and any(continuity._CORRECTION.search(q) for q, _ in history):
-                system += life.practice.guidance(choice.key)
+            if choice.automatic:
+                hint = life.nightly.guidance(choice.key, body, history)
+                if hint is None and any(continuity._CORRECTION.search(q) for q, _ in history):
+                    hint = life.practice.guidance(choice.key)
+                system += hint or ""
             context = map_notice.grounding(
                 HERE / "runtime/conversation", STOP.parents[1] / "overlay-galaxy-status.json"
             )
@@ -809,6 +812,15 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
                         turn.verified = True
                         if status.outcome != "discarded":
                             routes.record(choice, body, allowed, input_id, following, preparation)
+                            if (
+                                choice.automatic
+                                and not allowed
+                                and not purpose
+                                and brief is None
+                                and investigation is None
+                                and not (extra or {}).get("question")
+                            ):
+                                life.nightly.observe(body, history, answer, input_id)
                     models.remember(choice.key)
                     return result
                 _ok(
