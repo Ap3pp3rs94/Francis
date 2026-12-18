@@ -130,6 +130,23 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 17:40Z - Reliable handoff for practice suggestions
+
+The DGX Orb [coaching helper](../../apps/dgx_orb/self-direction.md#coaching-from-practice-scores)
+retries a busy practice lock for up to 375 ms of backoff. It checks the
+current permissions and ticket after acquiring the lock. Continued contention
+or an active Reply write defers the handoff. A stale or unsupported database
+sidecar still blocks access and surfaces a validation failure. The helper
+reads the saved record back before confirming a proposal and never retries
+the write. Failure categories omit paths, exception text and practice data.
+
+Both Orb builds passed 719 checks across 81 suites and four scenario dry
+runs each. Tests covered revocation during contention, stale journal files
+and unconfirmed writes. In an isolated command-line check, two simultaneous
+submissions yielded one queued proposal and one refusal. The installed
+helper also confirmed a live proposal. Adoption still requires local
+testing. The earlier generic error did not identify its precise cause.
+
 ### 2026-12-18 16:51Z - Optional coaching from aggregate practice scores
 
 Roadmap area:

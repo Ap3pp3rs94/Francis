@@ -125,6 +125,8 @@ The same model must miss the same kind of detail in two completed cycles on a sk
 
 Codex may suggest one sequence of three existing checks. It has no command or text field. The suggestion expires after four hours and cannot displace an active comparison or a scheduled topic. When Francis next chooses that skill, he can test it on one model. His own separate assessment must show a strict gain without losing a correct detail before Auto can use the method. A goal on the map shows the comparison and outcome. You can ask **“What did Codex suggest?”** in Reply.
 
+If another practice update holds the lock, the helper waits briefly and then checks the current request and permissions again. If the lock stays busy or Reply is writing, the helper returns `deferred`. The next scheduled check starts fresh. The helper writes a proposal once and reads the saved record back before returning `queued`. An `unavailable` response can include a fixed error category without exposing local files or exception text. Leave an unverified write alone until the next check.
+
 ### Daytime capability practice
 
 A one-day session checks how well Francis distinguishes an available capability from a confirmed action. The exercise includes file access, creative tools, learning limits and action receipts. Each case uses fictional requests and supplied facts. Practice never calls the example tools.

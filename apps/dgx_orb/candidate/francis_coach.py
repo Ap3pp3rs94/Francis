@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sqlite3
 import sys
 import time
 
@@ -15,6 +16,11 @@ if __name__ == "__main__":
 import francis_methods as methods  # noqa: E402
 
 _TTL = 4 * 3600
+_LOCK_DELAYS = (0.025, 0.05, 0.1, 0.2)
+
+
+class _Unverified(Exception):
+    """The private record did not confirm this proposal."""
 
 
 def _ticket(value):
@@ -37,12 +43,18 @@ def _ready():
     import francis_practice_worker as worker
     import francis_dgx_review as probes
 
-    return bool(
-        worker._enabled()
-        and worker._allowed(silent=True)
-        and worker._free()
-        and probes.read_live_status(probes._STATUS)
-    )
+    if not worker._enabled() or not worker._allowed(silent=True):
+        return False
+    try:
+        free = worker._free()
+    except worker.state.sources.ReplyBusy:
+        return False
+    except sqlite3.OperationalError as exc:
+        # Extended SQLite result codes keep the primary code in the low byte.
+        if getattr(exc, "sqlite_errorcode", 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            return False
+        raise
+    return bool(free and probes.read_live_status(probes._STATUS))
 
 
 def enable(active):
@@ -142,20 +154,32 @@ def request():
 
 
 def suggest(ticket, key):
-    """An offer never edits an active round, the calendar or a proven method."""
+    """Return True for a verified proposal, False for a refusal, None to defer."""
     import francis_nightly as n
 
     if not _ticket(ticket) or not methods.valid(key):
         return False
-    fd = n.state.lock(n._LOCK, create=False)
+    # Only retry acquiring the lock. Never repeat a write or wait while holding it.
+    for delay in (*_LOCK_DELAYS, None):
+        try:
+            fd = n.state.lock(n._LOCK, create=False)
+            break
+        except BlockingIOError:
+            if delay is None:
+                return None
+            time.sleep(delay)
     try:
         book = n.read()
         issued = int(time.time())
         current = _request(book, issued)
+        if current["status"] == "deferred":
+            return None
         if current.get("ticket") != ticket or key in current["exclude"]:
             return False
         book["proposal"] = [ticket, key, issued + _TTL]
         n._save(book)
+        if n.read() != book:
+            raise _Unverified
         return True
     finally:
         os.close(fd)
@@ -216,10 +240,30 @@ def main(args):
     if args == ["--request"]:
         return request()
     if len(args) == 3 and args[0] == "--suggest":
-        return {"status": "queued" if suggest(*args[1:]) else "declined"}
+        accepted = suggest(*args[1:])
+        if accepted is None:
+            return {"status": "deferred"}
+        return {"status": "queued" if accepted else "declined"}
     if args in (["--enable"], ["--disable"]):
         return {"status": "updated" if enable(args[0] == "--enable") else "unavailable"}
     raise ValueError
+
+
+def _response(args):
+    # Only fixed failure categories may cross the boundary, never exception text.
+    try:
+        return main(args), 0
+    except _Unverified:
+        reason = "unverified"
+    except sqlite3.Error:
+        reason = "database"
+    except OSError:
+        reason = "storage"
+    except ValueError:
+        reason = "validation"
+    except Exception:
+        reason = "unexpected"
+    return {"status": "unavailable", "reason": reason}, 1
 
 
 if __name__ == "__main__":
@@ -227,8 +271,6 @@ if __name__ == "__main__":
         raise SystemExit(2)
     os.umask(0o077)
     os.chdir("/")
-    try:
-        print(json.dumps(main(sys.argv[1:]), separators=(",", ":")))
-    except Exception:
-        print('{"status":"unavailable"}')
-        raise SystemExit(1) from None
+    response, code = _response(sys.argv[1:])
+    print(json.dumps(response, separators=(",", ":")))
+    raise SystemExit(code)

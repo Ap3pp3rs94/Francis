@@ -2,8 +2,11 @@
 
 from copy import deepcopy
 from datetime import date
+import json
 import os
 from pathlib import Path
+import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -29,10 +32,11 @@ class Coaching(unittest.TestCase):
     def setUp(self):
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, HOME=str(home)))
-        self.enterContext(patch.object(n.state, "ROOT", home / "journal"))
+        self.enterContext(patch.object(n.state, "ROOT", home / ".local/share/francis/life-journal"))
         self.enterContext(patch.object(n, "_permitted", return_value=True))
         self.enterContext(patch.object(n.signals, "relevant", return_value="numbers"))
         self.choose = self.enterContext(patch.object(n, "_choose", return_value=("numbers", "mismatch", 1, False)))
+        self.check_ready = c._ready
         self.ready = self.enterContext(patch.object(c, "_ready", return_value=True))
         n.configure(True)
         n.set_continuous(True)
@@ -61,6 +65,96 @@ class Coaching(unittest.TestCase):
         ticket = self.request()["ticket"]
         self.assertTrue(c.suggest(ticket, KEY))
         return ticket
+
+    def test_brief_lock_contention_recovers_and_writes_only_once(self):
+        args = ["--suggest", self.request()["ticket"], KEY]
+        fd = n.state.lock(n._LOCK, create=False)
+        with patch.object(c.time, "sleep", side_effect=lambda _: os.close(fd)) as wait:
+            with patch.object(n, "_save", wraps=n._save) as save:
+                self.assertEqual(c._response(args), ({"status": "queued"}, 0))
+                self.assertEqual(c._response(args), ({"status": "declined"}, 0))
+        wait.assert_called_once()
+        save.assert_called_once()
+        self.assertEqual(c.request(), {"status": "queued"})
+        self.assertEqual(self.begin()["advice"], {"qwen": KEY})
+
+    def test_command_defers_when_practice_stays_locked(self):
+        args = ["--suggest", self.request()["ticket"], KEY]
+        before = n.read()
+        fd = n.state.lock(n._LOCK, create=False)
+        try:
+            result = subprocess.run(
+                [sys.executable, "-IB", c.__file__, *args], capture_output=True, check=True, timeout=5
+            )
+        finally:
+            os.close(fd)
+        self.assertEqual(json.loads(result.stdout), {"status": "deferred"})
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(before, n.read())
+        self.assertTrue(c.suggest(*args[1:]))
+
+    def test_revocation_during_wait_prevents_writing(self):
+        args = ["--suggest", self.request()["ticket"], KEY]
+        fd = n.state.lock(n._LOCK, create=False)
+
+        def revoke(_):
+            os.close(fd)
+            self.assertTrue(c.enable(False))
+
+        with patch.object(c.time, "sleep", side_effect=revoke):
+            self.assertEqual(c._response(args), ({"status": "declined"}, 0))
+        self.assertEqual(c.request(), {"status": "off"})
+        self.assertNotIn("proposal", n.read())
+
+    def test_reply_writes_defer_both_steps_without_masking_invalid_state(self):
+        import francis_dgx_review as probes
+        import francis_practice_worker as worker
+
+        args = ["--suggest", self.request()["ticket"], KEY]
+        before = n.read()
+        chat = worker.OrbMessages(Path.home() / "runtime").file
+        self.enterContext(patch.object(n.state.sources, "CHAT", chat))
+        self.enterContext(patch.object(worker, "_enabled", return_value=True))
+        self.enterContext(patch.object(worker, "_allowed", return_value=True))
+        self.enterContext(patch.object(probes, "read_live_status", return_value={"status": "ready"}))
+        self.ready.side_effect = self.check_ready
+        self.assertEqual(c.request()["status"], "request")
+        journal = Path(str(chat) + "-journal")
+        journal.touch(mode=0o600)
+        for command in (["--request"], args):
+            self.assertEqual(c._response(command), ({"status": "deferred"}, 0))
+        journal.unlink()
+        db = sqlite3.connect(chat)
+        try:
+            db.execute("BEGIN EXCLUSIVE")
+            self.assertEqual(c._response(args), ({"status": "deferred"}, 0))
+        finally:
+            db.close()
+        self.assertEqual(c.request()["status"], "request")
+        journal.touch(mode=0o600)
+        wal = Path(str(chat) + "-wal")
+        wal.touch(mode=0o600)
+        self.assertEqual(c._response(args), ({"status": "unavailable", "reason": "validation"}, 1))
+        wal.unlink()
+        os.utime(journal, (1, 1))
+        self.assertEqual(c._response(args), ({"status": "unavailable", "reason": "validation"}, 1))
+        self.assertTrue(journal.exists())
+        self.assertEqual(before, n.read())
+
+    def test_unconfirmed_save_and_storage_errors_never_report_queued_or_repeat_a_write(self):
+        args = ["--suggest", self.request()["ticket"], KEY]
+        before = n.read()
+        for error, reason in (
+            (None, "unverified"),
+            (PermissionError("private path"), "storage"),
+            (BlockingIOError("late write error"), "storage"),
+            (sqlite3.OperationalError("private details"), "database"),
+        ):
+            with patch.object(n, "_save", side_effect=error) as save:
+                self.assertEqual(c._response(args), ({"status": "unavailable", "reason": reason}, 1))
+                save.assert_called_once()
+            self.assertEqual(before, n.read())
+        self.assertTrue(c.suggest(*args[1:]))
 
     def test_only_two_completed_missed_rounds_release_aggregate_marks(self):
         self.no_request()

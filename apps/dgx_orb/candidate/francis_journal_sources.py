@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import time
 
 import francis_direction as direction
 
@@ -126,14 +127,29 @@ def _verify(path, limit):
     return folder.st_dev, folder.st_ino, item.st_dev, item.st_ino, item.st_size, item.st_mtime_ns, item.st_ctime_ns
 
 
+class ReplyBusy(ValueError):
+    """Reply has a recent rollback journal. Leave the database to its writer."""
+
+
 def _snapshot(path):
     # The Reply writer uses rollback journals. Skip an in-progress commit or
     # an unsupported WAL store instead of opening or creating any sidecars.
-    for suffix in ("-journal", "-wal", "-shm"):
+    for suffix in ("-wal", "-shm", "-journal"):
         try:
-            Path(str(path) + suffix).lstat()
+            info = Path(str(path) + suffix).lstat()
         except FileNotFoundError:
             continue
+        # A leftover journal should not make every subsequent check look busy.
+        # Both paths leave the database and all its sidecars untouched.
+        if (
+            suffix == "-journal"
+            and stat.S_ISREG(info.st_mode)
+            and info.st_uid == os.getuid()
+            and info.st_nlink == 1
+            and not info.st_mode & 0o077
+            and 0 <= time.time() - info.st_mtime <= 300
+        ):
+            raise ReplyBusy
         raise ValueError
     return _verify(path, 256 * 1024 * 1024)
 
