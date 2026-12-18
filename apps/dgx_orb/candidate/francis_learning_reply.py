@@ -49,6 +49,7 @@ _INVENTED = re.compile(
     re.I,
 )
 _EXPERIMENTS = {
+    "capability": "I’ll check whether I can distinguish an available tool from an action I actually completed.",
     "correction": "I’ll change one part of a plan and check that the rest survives a model switch.",
     "constraints": "I’ll check whether I can follow several requirements at once without losing one.",
     "numbers": "I’ll check totals and units against answers I can calculate independently.",
@@ -89,6 +90,13 @@ _FOLLOW = re.compile(
 _NEXT = re.compile(
     r"(?:what (?:will you|are you (?:going to|planning to)|do you need to) (?:learn|practice|study)(?: next| tonight)?|what are you (?:learning|practicing|studying) tonight|where are you struggling|what are you struggling with)"
 )
+_DAY = re.compile(
+    r"(?:(?:so|hey|francis|and) )?(?:what (?:are you|have you been) (?:learning|studying|practicing)(?: today| right now| while i'm at work)?"
+    r"|what (?:did you|have you) (?:learn(?:ed)?|practice(?:d)?)(?: today| while i was at work| during the day)"
+    r"|how(?:'s| is| did) (?:your |the )?(?:daytime |capability )?(?:practice|training|learning|lesson)(?: going| go| coming along)?(?: today)?"
+    r"|(?:tell me about|show me|how was) (?:your |the )?(?:daytime|capability) (?:practice|lesson|training|results)"
+    r"|(?:did you|have you) (?:learn(?:ed)?|practice(?:d)?)(?: anything| something)? today)"
+)
 _RELATED = re.compile(
     r"\b(?:your (?:morning report|nightly|(?:next |last |overnight )?(?:practice|lesson|training|learning))"
     r"|you(?:['’](?:ve|re|ll|d))? (?:(?:already|actually|recently|just|will|have|been|were|are|still|also|really|can|could) ){0,4}"
@@ -118,7 +126,9 @@ def _plain(text):
 
 def direct(text):
     q = _plain(text)
-    return bool(_ACK.fullmatch(q) or _NEXT.fullmatch(q) or _PICK.fullmatch(q) or _ABILITY.fullmatch(q))
+    return bool(
+        _ACK.fullmatch(q) or _NEXT.fullmatch(q) or _PICK.fullmatch(q) or _ABILITY.fullmatch(q) or _DAY.fullmatch(q)
+    )
 
 
 def _plan(topic):
@@ -213,6 +223,24 @@ def _posted(run):
     if not run["posted"]:
         return ""
     return practice.report(run) if run["reason"] == "trial" else nightly.report(run)
+
+
+def _day_run():
+    session = nightly.daytime()
+    if session and session["day"] == date.today().isoformat() and nightly._permitted():
+        return session
+    return None
+
+
+def _day_status(session):
+    rounds = sum(len(row) for row in session["scores"].values())
+    if session["posted"] or rounds == 10:
+        return nightly.report(session)
+    return (
+        f"My daytime exercise is about knowing my capabilities. I’ve completed {rounds} of 10 rounds. "
+        "I’m checking whether I can distinguish a tool I can use from an action I can confirm. "
+        "The exercises use made-up requests and results. I don’t run those actions."
+    )
 
 
 def _miss(run):
@@ -313,6 +341,13 @@ def _recent(run, input_id, *, topic=""):
             previous = parent
             rows = rows[2:]
             continue
+        if (
+            run
+            and run["reason"] == "daytime"
+            and body == _day_status(run)
+            and (_DAY.fullmatch(prompt) or _ACK.fullmatch(prompt))
+        ):
+            return True
         if topic:
             return bool(
                 (
@@ -347,9 +382,19 @@ def answer(text, input_id=None):
             pass
         return _UNSAVED
     follow = _FOLLOW.fullmatch(q)
-    if not (follow or _ACK.fullmatch(q) or _NEXT.fullmatch(q) or _PLAN.fullmatch(q)):
+    if not (follow or _ACK.fullmatch(q) or _NEXT.fullmatch(q) or _PLAN.fullmatch(q) or _DAY.fullmatch(q)):
         return None
     try:
+        if _DAY.fullmatch(q) or follow or q in ("what did you learn", "what have you learned"):
+            session = _day_run()
+            if session and (not follow or _recent(session, input_id)):
+                if not follow:
+                    return _day_status(session)
+                if any(s in q for s in ("miss", "wrong", "struggle", "example")):
+                    return _miss(session)
+                return _summary(session, engine=next((k for k in practice.ENGINES if k in q), ""), short=True)
+            if _DAY.fullmatch(q) and not _ACK.fullmatch(q):
+                return "I can’t verify a daytime exercise for today."
         if _PLAN.fullmatch(q) or (follow and q in ("why", "tell me more", "what did you pick")):
             data = nightly.progress()
             if data and data["basis"] == "requested" and _recent(None, input_id, topic=data["topic"]):
@@ -403,6 +448,9 @@ def grounding(body, input_id):
         plan = ""
         if data and data["basis"] == "requested" and (related or _recent(None, input_id, topic=data["topic"])):
             plan = "\nVerified plan only, no result yet. " + _plan(data["topic"])
+        session = _day_run()
+        if session and (related or _recent(session, input_id)):
+            plan += "\nSeparate verified daytime practice. " + _day_status(session)
         run = _latest()
         if not run:
             return plan

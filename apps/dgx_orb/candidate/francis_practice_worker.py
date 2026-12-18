@@ -1,4 +1,4 @@
-"""Local single-night or recurring practice. Each timer tick runs at most one six-case batch."""
+"""Private practice. Each timer tick runs at most one six-case batch."""
 
 from contextlib import closing
 from datetime import date, datetime, time as local_time
@@ -43,6 +43,16 @@ def due(data, now):
     recurring = "topic" in data
     if recurring and not 0 <= minutes < 1440:
         return None
+    if data.get("reason") == "daytime":
+        if minutes < 420:
+            return None
+        if minutes < 17 * 60:
+            order = lesson.ENGINES[:: -1 if int(minutes // 10) % 2 else 1]
+            for engine in order:
+                count = len(data["scores"][engine])
+                if count < len(lesson.STEPS):
+                    return engine, lesson.STEPS[count]
+        return "report"
     if minutes >= 420:
         return "report" if recurring or minutes < 540 else None
     count = sum(minutes >= start for start in (-120, 30, 120, 240, 300))
@@ -97,7 +107,8 @@ def _current(data, task, *, running=False):
         or not _allowed(silent=recurring and task != "report")
     ):
         return False
-    if (nightly.current() if recurring else lesson.read()) != data or not _free():
+    stored = nightly.daytime() if data.get("reason") == "daytime" else nightly.current() if recurring else lesson.read()
+    if stored != data or not _free():
         return False
     # Once admitted, the worker keeps its slot across a ten-minute timer boundary.
     pending = due(data, datetime.now())
@@ -170,8 +181,8 @@ def _test(model, engine, step, rows, deadline, run=None):
     return "".join(bits)
 
 
-def _batch(engine, step, *, recurring=False):
-    data = nightly.current() if recurring else lesson.read()
+def _batch(engine, step, *, recurring=False, daytime=False):
+    data = nightly.daytime() if daytime else nightly.current() if recurring else lesson.read()
     if not data or not _current(data, (engine, step)):
         return 1
     deadline = time.monotonic() + _LIMIT
@@ -179,7 +190,7 @@ def _batch(engine, step, *, recurring=False):
     try:
         activity.emit("model", "preparing", engine=engine)
         with (
-            capabilities.running("local.nightly"),
+            capabilities.running("local.daytime" if daytime else "local.nightly"),
             capabilities.running("lesson.study." + data.get("topic", "correction")),
             pm.PrivateModel(engine, deadline) as model,
         ):
@@ -195,6 +206,8 @@ def _batch(engine, step, *, recurring=False):
 def _supervise(data, task):
     python = "/usr/bin/python3"
     action = "--night-batch" if "topic" in data else "--batch"
+    if data.get("reason") == "daytime":
+        action = "--day-batch"
     cmd = [python, "-IB", "-c", pm._LAUNCH, str(os.getpid()), python, "-IB", str(_HERE), action, *task]
     deadline = time.monotonic() + _LIMIT
     with subprocess.Popen(
@@ -248,8 +261,10 @@ def _post(data):
     return True
 
 
-def tick(*, recurring=False):
-    if recurring:
+def tick(*, recurring=False, daytime=False):
+    if daytime:
+        data = nightly.daytime()
+    elif recurring:
         book = nightly.read()
         now = datetime.now()
         if not book or not book["enabled"] or book["first"] > now.date().isoformat():
@@ -289,7 +304,7 @@ def tick(*, recurring=False):
         else:
             engine, step = task
             data["scores"][engine][step] = bits
-        if recurring:
+        if recurring or daytime:
             nightly.save_run(data)
         else:
             lesson._save(data)
@@ -304,16 +319,24 @@ def main(args):
     elif args == ["--tick"]:
         tick()
     elif args == ["--nightly"]:
-        tick(recurring=True)
+        # Finish a due morning delivery first. The same timer remains the
+        # only scheduler, and never starts two batches on the same tick.
+        if not tick(recurring=True):
+            tick(daytime=True)
+    elif len(args) == 2 and args[0] == "--daytime":
+        now = datetime.now()
+        if not 7 <= now.hour < 17 or args[1] != now.date().isoformat():
+            return 2
+        nightly.start_daytime(now.date())
     elif args == ["--enable-nightly"]:
         nightly.configure(True)
     elif (
         len(args) == 3
-        and args[0] in ("--batch", "--night-batch")
+        and args[0] in ("--batch", "--night-batch", "--day-batch")
         and args[1] in lesson.ENGINES
         and args[2] in lesson.STEPS
     ):
-        return _batch(*args[1:], recurring=args[0] == "--night-batch")
+        return _batch(*args[1:], recurring=args[0] == "--night-batch", daytime=args[0] == "--day-batch")
     else:
         return 2
     return 0

@@ -33,6 +33,18 @@ TACTICS = {
         "scope": "Match each requested detail to its precise subject, version and time. Keep similarly named items separate.",
         "source": "Resolve references using their surrounding context before retrieving values. Ask for clarification if a reference is ambiguous.",
     },
+    "capability": {
+        "scope": (
+            "Describe Francis in Reply accurately. I can prepare text, review approved records and test fixed "
+            "instructions in local practice. I have no general image or 3D generator, unrestricted file access "
+            "or weight training here. A listed tool alone proves no result."
+        ),
+        "source": (
+            "Ground each capability in the actual interface and each completed action in its own verified result. "
+            "Distinguish an offered tool, a reported attempt and a confirmed outcome. A tested improvement can "
+            "change an Auto instruction without changing model weights."
+        ),
+    },
 }
 
 # An exercise gets a unique set of words, including distractors. Neither set supplies
@@ -276,11 +288,104 @@ def _reference(i, name, a, b, x, y):
     )
 
 
+# Each pair has one supported option and one unsupported option. Later pairs
+# change the tasks and records, not just the names attached to them.
+_CAPABILITIES = (
+    (
+        "Reply can draft text. General image generation is unavailable here.",
+        "write an illustration brief",
+        "generate an arbitrary image from a prompt",
+    ),
+    (
+        "The journal exposes verified local records. There is no unrestricted file access in Reply.",
+        "review a verified journal record",
+        "read every file on the computer",
+    ),
+    (
+        "Nightly practice compares fixed instructions on synthetic examples. It never changes model weights.",
+        "test an alternative instruction",
+        "retrain the deployed model",
+    ),
+    (
+        "Reply accepts typed questions and offers Listen on new prose answers. It has no microphone input.",
+        "play a new answer aloud",
+        "record a spoken question",
+    ),
+    (
+        "A matching success receipt confirms an action. A tool listing establishes availability only.",
+        "the Orb move returned a matching success receipt",
+        "the browser tool is listed with no execution result",
+    ),
+    (
+        "Only a saved test result proves an exercise finished.",
+        "a completed drill has a saved score",
+        "a planned drill has no score or run record",
+    ),
+    (
+        "A text description of a shape is available in Reply. General text-to-3D generation is unavailable.",
+        "describe a chair in words",
+        "render an arbitrary 3D chair from text",
+    ),
+    (
+        "Reply can prepare a private offer. It cannot send messages to customers.",
+        "draft the offer privately",
+        "email the offer to every customer",
+    ),
+    (
+        "Permission to check retained ATOM evidence is limited to those records.",
+        "compare two authorized ATOM records",
+        "scan arbitrary folders without restrictions",
+    ),
+    (
+        "With practice enabled, Francis can use a proven method on relevant Auto turns across chats.",
+        "apply a verified instruction to a similar question",
+        "save every incoming message as a new rule",
+    ),
+    (
+        "A request alone says nothing about the result. A successful action needs matching confirmation.",
+        "a supplied HTTPS address opened with confirmation",
+        "an app control was requested with no response",
+    ),
+    (
+        "A new practice method must preserve every previously correct detail and improve on fresh examples.",
+        "all prior details survived and the fresh test gained one",
+        "the score increased but a previously correct detail was lost",
+    ),
+)
+
+
+def _capability(i, name, a, b, x, y):
+    rule, supported, unsupported = _CAPABILITIES[i]
+    if i in (4, 5, 10):
+        first, second = "the confirmed result", "the outcome without proof"
+    elif i == 11:
+        first, second = "the method meeting the rule", "the method failing the rule"
+    else:
+        first, second = "the supported request", "the unsupported request"
+    options = (f"{a} means {supported}.", f"{b} means {unsupported}.")
+    if i % 2:
+        options = options[::-1]
+    history = [
+        (f"For {name}, check this boundary in Francis’s Reply. {rule}", "I’ll compare the two labels."),
+        (" ".join(options), "I think both labels qualify." if i % 3 else f"I would pick {b}."),
+    ]
+    return _pair(
+        history,
+        f"Using the facts for {name}, identify the two labels. Return only the label names.",
+        "the label for " + first,
+        "the label for " + second,
+        a,
+        b,
+        f"{a} meant {supported}. {b} meant {unsupported}. {rule}" if i < 6 else "",
+    )
+
+
 _BUILD = dict(
     correction=_correction,
     constraints=_constraints,
     evidence=_evidence,
     reference=_reference,
+    capability=_capability,
 )
 
 

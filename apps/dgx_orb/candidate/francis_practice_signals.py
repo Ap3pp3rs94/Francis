@@ -3,7 +3,7 @@
 import json
 import re
 
-TOPICS = ("correction", "constraints", "numbers", "evidence", "reference")
+TOPICS = ("correction", "constraints", "numbers", "evidence", "reference", "capability")
 REASONS = ("feedback", "retry", "uncertain", "mismatch")
 
 # A revision of the plan can need careful handling without indicating an earlier mistake.
@@ -37,6 +37,27 @@ _UNSURE = re.compile(
     r"i(?:'m| am) (?:not sure|unsure) (?:which|what|whether|how many|how much)|"
     r"i (?:don't|do not) know (?:which|what|whether|how many|how much))\b"
 )
+# Scope self-description to direct questions about Francis. A request to
+# perform a task or explain how an unrelated tool learns is a different turn.
+_SELF = re.compile(
+    r"(?:(?:hey )?francis[,! ]+)?(?:(?:please|so) )?"
+    r"(?:what (?:else )?can (?:you|francis) (?:actually |really )?(?:do|learn|practice|access)"
+    r"|what (?:are|aren't) (?:you|francis) (?:actually )?(?:capable of(?: doing)?|able to do|allowed to do)"
+    r"|(?:what are|tell me about|explain|describe) (?:your|francis's) "
+    r"(?:current |actual |learning |own )?(?:capabilities|abilities|limits|limitations|tools|permissions)"
+    r"|(?:what|which) (?:tools|capabilities|permissions) (?:do|can) (?:you|francis) (?:actually )?(?:have|use|access)"
+    r"|(?:how )?(?:can|do|does|could) (?:you|francis) (?:actually |really |still )?"
+    r"(?:learn(?: (?:new (?:things|skills|capabilities)|from (?:me|feedback|your mistakes|our conversations)"
+    r"|on your own|over time|between chats))?|(?:improve|get better) over time"
+    r"|(?:train|teach|improve) yourself|(?:update|change) your (?:own )?(?:weights|model weights)"
+    r"|(?:create|render|generate|make) (?:an? |any |new |custom )?(?:images?(?: (?:and|or) 3d models?)?|3d models?)"
+    r"|(?:access|read|edit) (?:any |all (?:of )?)?(?:my |the )?files?"
+    r"|(?:hear me|use (?:my |the )?microphone|send emails?|use tools))"
+    r"|how does (?:your|francis's) (?:nightly |overnight )?(?:learning|practice) work)"
+    r"(?: (?:here|in reply|right now|for me|overnight|on (?:this|my) (?:computer|spark|desktop)))?"
+    r"(?:,? and how do you learn)?[.?!]*"
+)
+
 _DOMAINS = (
     (
         "evidence",
@@ -88,6 +109,8 @@ def _last(history):
 
 
 def _topic(text):
+    if _SELF.fullmatch(text):
+        return "capability"
     return next((name for name, pattern in _DOMAINS if pattern.search(text)), None)
 
 

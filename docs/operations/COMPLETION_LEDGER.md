@@ -130,6 +130,32 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 14:19Z - One-day capability practice on the Spark
+
+Roadmap area:
+P1_INTERFACE, P8_MEMORY and P9_OBSERVABILITY on the DGX Orb
+
+An explicit [daytime session](../../apps/dgx_orb/self-direction.md#daytime-capability-practice)
+uses the existing private timer and tests capability claims, tool availability
+and confirmed outcomes. Two local models can each run five rounds. The map
+and Reply distinguish completed rounds, live work and the overnight choice.
+Only a method that improves on fresh cases while retaining previous correct
+details can guide relevant Auto turns.
+
+The public and customized builds each passed 623 checks across 70 suites
+and four scenario dry runs. Tests covered cutoff, interruption, permission
+changes, score validation and single report delivery. The installed worker
+completed a real six-exercise round. Its capability connection appeared
+during work and cleared afterward. The saved count agreed in Reply and the
+map, and the previously selected overnight exercise remained intact.
+
+Remaining truthful gap:
+
+A partial session cannot establish a complete comparison. The exercises
+use supplied facts and synthetic requests. They do not grant new tools or
+measure success on live desktop tasks. Busy periods or unavailable models
+can leave the daytime session incomplete.
+
 ### 2026-12-18 14:11Z - One requested practice topic across Reply and the Orb
 
 Roadmap area:

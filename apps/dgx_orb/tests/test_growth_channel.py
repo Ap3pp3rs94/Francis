@@ -158,6 +158,19 @@ class GrowthChannel(unittest.TestCase):
 
 
 class ProjectionValidation(unittest.TestCase):
+    def test_daytime_rounds_are_distinct_from_tonight_and_require_complete_scores(self):
+        session = dict(day=date.today().isoformat(), rounds=(3, 5), scores=[("bolt", 7, 8, True)], posted=False)
+        data = dict(progress(), daytime=session)
+        view = growth.decode(growth.project("", data))
+        self.assertIn("capability", view.topics)
+        self.assertEqual(view.topic, "numbers")
+        self.assertIn("8/10", view.daytime.progress)
+        self.assertIn("3/5", " ".join(view.describe("capability")))
+        for rounds in ((True, 5), (2, 6), (5, 5), (3, 4)):
+            data["daytime"] = dict(session, rounds=rounds)
+            with self.assertRaises(ValueError):
+                growth.decode(growth.project("", data))
+
     def test_requested_practice_has_no_manufactured_signal(self):
         plan = dict(progress(), topic="evidence", basis="requested", count=0, days=0)
         view = growth.decode(growth.project("", plan))

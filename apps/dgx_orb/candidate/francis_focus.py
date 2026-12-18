@@ -16,7 +16,7 @@ import weakref
 TOPICS = frozenset(
     "activity reply warmup model review prediction business board task blocked skills "
     "sessions schedule capabilities system map life lesson.numbers lesson.constraints lesson.correction "
-    "lesson.reference lesson.evidence".split()
+    "lesson.reference lesson.evidence lesson.capability".split()
 )
 
 

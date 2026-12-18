@@ -29,7 +29,7 @@ def lines(outlook, name):
     if name not in outlook.topics:
         return (panel.Line("headline", "Practice record unavailable"),)
     result = [panel.Line("headline", growth.TITLES[name])]
-    if outlook.latest(name):
+    if outlook.latest(name) or name == "capability" and outlook.daytime and outlook.daytime.scores:
         result.append(
             panel.Line("body", "Each comparison shows details correct before and after a change on fresh exercises.")
         )
@@ -46,6 +46,8 @@ def active(outlook, keys):
         node = PREFIX + name
         if "lesson.study." + name in keys and "local.nightly" in keys:
             edges.append(overview.Edge(ACTIVE + "nightly", node, title, "Testing a method", "practice"))
+        if name == "capability" and outlook.daytime and {"lesson.study.capability", "local.daytime"}.issubset(keys):
+            edges.append(overview.Edge(ACTIVE + "daytime", node, title, outlook.daytime.progress, "practice"))
         if "lesson.apply." + name in keys and "local.inference" in keys:
             edges.append(overview.Edge(node, ACTIVE + "inference", title, "Using a tested method", "practice"))
     return tuple(edges)
@@ -72,6 +74,8 @@ def draw(c, w, h, frame, shift, selected, outlook, edges):
                 continue
             busy = any(e.kind == "practice" and key in (e.a, e.b) for e in edges)
             retained = any(r.changed for r in outlook.history if r.topic == name)
+            if name == "capability" and outlook.daytime:
+                retained = retained or any(score[3] for score in outlook.daytime.scores)
             color = overview.SEA if busy else overview.MOON
             bold = busy or retained or selected == key
             c.save()
@@ -91,7 +95,15 @@ def idle(c, ui, box, current):
     x, y, w, h = box
     view = current.outlook
     latest = view.history[0] if view.history else None
-    if view.topic:
+    if view.daytime and view.daytime.day == growth.date.today().isoformat():
+        label = view.daytime.progress
+        title = growth.TITLES["capability"]
+        note = "Report in Reply" if view.daytime.posted else "Open the lesson for round details"
+        detail = ""
+        if view.topic:
+            detail = ("Tonight · " if view.basis == "requested" else "Possible · ") + growth.TITLES[view.topic]
+        latest = None
+    elif view.topic:
         label = "Chosen for tonight" if view.basis == "requested" else "Possible practice tonight"
         title = growth.TITLES[view.topic]
         note = growth.REASONS[view.basis]

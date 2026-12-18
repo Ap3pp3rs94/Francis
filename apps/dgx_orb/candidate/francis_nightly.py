@@ -26,6 +26,7 @@ _TOPICS = {
     "numbers": "checking calculations and units",
     "evidence": "separating confirmed facts from assumptions",
     "reference": "keeping similar names, versions and dates separate",
+    "capability": "checking what I can do and what I’ve actually done",
 }
 _WEIGHT = {"feedback": 5, "retry": 2, "uncertain": 1, "forecast": 4, "mismatch": 6}
 _MISMATCH = {
@@ -33,6 +34,7 @@ _MISMATCH = {
     "constraints": "I tried to parse a retained JSON-only answer and found invalid JSON.",
 }
 _REASONS = {
+    "daytime": "I practiced checking my capabilities against the available tools and results.",
     "requested": "You asked me to pick a different lesson.",
     "mismatch": "A retained answer failed a direct check against the request.",
     "feedback": "I noticed a correction in Reply.",
@@ -44,6 +46,7 @@ _REASONS = {
 }
 # These translate the fixed instructions into observations in Reply. No generated output becomes a rule.
 _CHANGES = {
+    "capability": ("check each ability against its stated limits", "check each action against its own confirmation"),
     "correction": ("change only the requested detail", "trace each detail to your last confirmation"),
     "constraints": ("check every requirement against my answer", "check exclusions before choosing and ordering items"),
     "numbers": ("separate totals from per-unit amounts", "cross-check calculations with the inverse operation"),
@@ -59,7 +62,7 @@ def _day(value):
 def _validate(book):
     if (
         type(book) is not dict
-        or set(book) - {"choice"} != {"enabled", "first", "events", "history", "methods"}
+        or set(book) - {"choice", "daytime"} != {"enabled", "first", "events", "history", "methods"}
         or type(book["enabled"]) is not bool
         or not _day(book["first"])
         or type(book["events"]) is not list
@@ -94,11 +97,15 @@ def _validate(book):
             raise ValueError
         seen.add(token)
     previous = ""
-    for run in book["history"]:
+    sessions = book["history"] + ([book["daytime"]] if "daytime" in book else [])
+    for index, run in enumerate(sessions):
+        daytime = index == len(book["history"])
         if (
             set(run) != {"day", "scores", "posted", "prior", "topic", "reason", "count", "limited"}
             or type(run["limited"]) is not bool
-            or run["day"] <= previous
+            or (not daytime and run["day"] <= previous)
+            or (run["reason"] == "daytime") != daytime
+            or (daytime and (run["topic"] != "capability" or run["count"] or run["limited"]))
             or run["topic"] not in _TOPICS
             or run["reason"] not in _REASONS
             or (run["reason"] == "mismatch" and run["topic"] not in _MISMATCH)
@@ -140,6 +147,8 @@ def configure(enabled, today=None):
             book["first"] = ((today or date.today()) + timedelta(days=1)).isoformat()
             book.update(enabled=enabled, events=[])
             book.pop("choice", None)
+            if not enabled and "daytime" in book and not book["daytime"]["posted"]:
+                del book["daytime"]
             _save(book)
     finally:
         os.close(fd)
@@ -356,6 +365,40 @@ def current():
     return None
 
 
+def daytime():
+    book = read()
+    return book.get("daytime") if book and book["enabled"] else None
+
+
+def start_daytime(today):
+    """One explicit local date. Never change the next overnight topic or enroll a second time."""
+    fd = state.lock(_LOCK, create=False)
+    try:
+        book = read()
+        if not book or not book["enabled"] or today != date.today() or not _permitted():
+            raise ValueError
+        stamp = today.isoformat()
+        old = book.get("daytime")
+        if old and old["day"] >= stamp:
+            if old["day"] != stamp:
+                raise ValueError
+            return old
+        book["daytime"] = dict(
+            day=stamp,
+            topic="capability",
+            reason="daytime",
+            count=0,
+            limited=False,
+            posted=False,
+            prior={key: _method(book, key, "capability") for key in practice.ENGINES},
+            scores={key: {} for key in practice.ENGINES},
+        )
+        _save(book)
+        return book["daytime"]
+    finally:
+        os.close(fd)
+
+
 def begin(today):
     """Fix yesterday's topic once. Never backfill missed dates or overwrite trained methods."""
     fd = state.lock(_LOCK, create=False)
@@ -441,7 +484,13 @@ def progress(today=None):
                     )
                 ),
             )
+        daytime_run = book.get("daytime")
+        session = None
+        if daytime_run and daytime_run["day"] <= day:
+            session = _result(daytime_run)
+            session["rounds"] = tuple(len(daytime_run["scores"][engine]) for engine in practice.ENGINES)
         return dict(
+            daytime=session,
             topic=topic,
             label=_TOPICS.get(topic, ""),
             basis=basis,
@@ -458,9 +507,16 @@ def progress(today=None):
 def save_run(run):
     """Called under the practice lock after rechecking the original snapshot."""
     book = read()
-    if not book or not book["enabled"] or book["history"][-1]["day"] != run["day"]:
+    if not book or not book["enabled"]:
         raise ValueError
-    book["history"][-1] = run
+    if run["reason"] == "daytime":
+        if not book.get("daytime") or book["daytime"]["day"] != run["day"]:
+            raise ValueError
+        book["daytime"] = run
+    else:
+        if not book["history"] or book["history"][-1]["day"] != run["day"]:
+            raise ValueError
+        book["history"][-1] = run
     for engine, scores in run["scores"].items():
         if _gain(run, engine):
             book["methods"][engine][run["topic"]] = dict(day=run["day"], scores=scores, prior=run["prior"][engine])
@@ -500,7 +556,11 @@ def report(run):
         reason = "Some of yesterday’s records were unavailable. " + reason
     if run["count"] > 1:
         reason += f" I found {run['count']} related signals."
-    lines = [f"Overnight practice · {run['day']}", reason + f" I chose to work on {_TOPICS[topic]}."]
+    if run["reason"] == "daytime":
+        rounds = sum(len(s) for s in run["scores"].values())
+        lines = [f"Daytime practice · {run['day']}", f"I completed {rounds} of 10 rounds on {_TOPICS[topic]}."]
+    else:
+        lines = [f"Overnight practice · {run['day']}", reason + f" I chose to work on {_TOPICS[topic]}."]
     if not any(run["scores"].values()):
         lines.append("I haven’t completed a round. I’ve made no change.")
         return "\n".join(lines)
@@ -529,4 +589,5 @@ def summary():
         return ""
     status = "Nightly practice is on." if book["enabled"] else "Nightly practice is off."
     latest = report(book["history"][-1]) if book["history"] else practice.summary()
-    return "\n".join(filter(None, [status, latest]))
+    extra = report(book["daytime"]) if book.get("daytime") else ""
+    return "\n".join(filter(None, [status, extra, latest]))

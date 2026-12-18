@@ -71,6 +71,16 @@ systemctl --user enable --now francis-nightly.timer
 
 Use `/life learning on` in Reply to [enable nightly practice](self-direction.md#nightly-practice). The first report is due the following morning. Keep the Spark awake and signed in with Francis running in Auto. The timer checks every ten minutes. A check outside an eligible window does no inference. Use `/life learning off` to pause this routine or `systemctl --user disable --now francis-nightly.timer` to remove its schedule.
 
+### One day of capability practice
+
+With the nightly timer enabled, request a [daytime session](self-direction.md#daytime-capability-practice) for the current local date between 7 AM and 5 PM. Use the installed candidate's worker.
+
+```sh
+/usr/bin/python3 -IB ~/.local/share/francis/orb-desktop-bridge/candidate/francis_practice_worker.py --daytime "$(date +%F)"
+```
+
+The timer handles the next idle check. Requesting the same date again preserves saved rounds. The session stops taking new exercises at 5 PM. Turning learning off cancels a pending daytime session. The overnight plan is independent.
+
 ### Live update tracking
 
 Wrap each actual operation from this folder in `/usr/bin/python3 -IB track.py`. Use `test -- COMMAND`, `install -- COMMAND` and `push -- COMMAND` for their respective processes. Use `verify FULL_COMMIT INSTALLED_RENDERER -- CHECK_COMMAND` with an installation check that compares deployed source and live renderer status. Use `remote FULL_COMMIT` to compare the exact remote main revision. The wrapper never initiates a push on its own. An untracked operation produces no progress receipt. A failed, interrupted or expired step cannot set a successful revision.

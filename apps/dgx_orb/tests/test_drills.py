@@ -15,7 +15,9 @@ DAY = "2026-05-08"
 
 class Drills(unittest.TestCase):
     def test_dates_yield_reproducible_exercises_and_reject_unknown_lessons(self):
-        self.assertEqual(set(drills.TACTICS), {"correction", "constraints", "numbers", "evidence", "reference"})
+        self.assertEqual(
+            set(drills.TACTICS), {"correction", "constraints", "numbers", "evidence", "reference", "capability"}
+        )
         for topic, tactics in drills.TACTICS.items():
             self.assertEqual(set(tactics), {"scope", "source"})
             self.assertEqual(len(set(tactics.values())), 2)

@@ -69,6 +69,99 @@ class Nightly(unittest.TestCase):
     def tick(self):
         return w.tick(recurring=True)
 
+    def test_one_day_request_compares_real_batches_and_preserves_night_choice(self):
+        self.at(DAY, 8)
+        request = self.chat.post_human("Choose a different skill to practice tonight")
+        chosen = n.select_next(request["text"], request["input_id"])
+        self.chat.settle(request["id"], reply="Recorded")
+        self.assertTrue(chosen)
+        before = n.read()
+
+        def completed(run, task):
+            self.assertEqual(run["reason"], "daytime")
+            engine, step = task
+            return WIN[step] if engine == "qwen" else FULL
+
+        self.assertEqual(w.main(["--daytime", DAY.isoformat()]), 0)
+        with patch.object(w, "_supervise", side_effect=completed) as supervisor:
+            for step in range(10):
+                self.assertEqual(w.main(["--nightly"]), 0)
+                self.assertEqual(supervisor.call_count, step + 1)
+                self.assertEqual(sum(n.progress()["daytime"]["rounds"]), step + 1)
+                self.assertEqual(n.progress()["topic"], chosen)
+                self.assertFalse(self.messages())
+                n.start_daytime(DAY)
+        self.assertEqual(n.read()["history"], before["history"])
+        self.assertEqual(n.read()["choice"], before["choice"])
+        self.assertEqual(n.read()["first"], before["first"])
+        self.assertIn("capability", n.read()["methods"]["qwen"])
+        self.assertNotIn("capability", n.read()["methods"]["bolt"])
+        self.assertTrue(n.guidance("qwen", "What permissions do you have?", []))
+        self.assertFalse(n.guidance("qwen", "Tell me a story", []))
+        self.quiet.return_value = True
+        self.assertFalse(w.tick(daytime=True))
+        self.quiet.return_value = False
+        self.assertTrue(w.tick(daytime=True))
+        self.assertFalse(w.tick(daytime=True))
+        (report,) = self.messages()
+        self.assertIn("10 of 10", report)
+        self.assertIn("Daytime practice", report)
+        self.at(NEXT, 0)
+        self.assertEqual(n.begin(NEXT)["topic"], chosen)
+        self.assertFalse(w.tick(daytime=True))
+
+    def test_daytime_pause_chat_interruption_and_cutoff(self):
+        self.at(DAY, 8)
+        session = n.start_daytime(DAY)
+        self.assertEqual(w.due(session, datetime.combine(DAY, datetime.min.time())), None)
+        self.assertFalse(w.due(session, datetime.combine(NEXT, datetime.min.time()).replace(hour=9)))
+        with patch.object(w, "_supervise", return_value=FULL) as supervisor:
+            self.mode.return_value = "qwen"
+            self.assertFalse(w.tick(daytime=True))
+            self.mode.return_value = "auto"
+            self.settings.configure(muted=True)
+            self.assertFalse(w.tick(daytime=True))
+            self.settings.configure(muted=False)
+            item = self.chat.post_human("One question")
+            self.assertFalse(w.tick(daytime=True))
+            self.chat.settle(item["id"], reply="Ready")
+            supervisor.assert_not_called()
+
+            def interrupted(*_):
+                self.chat.post_human("Stop this batch")
+                return FULL
+
+            supervisor.side_effect = interrupted
+            self.assertFalse(w.tick(daytime=True))
+            self.assertEqual(n.daytime(), session)
+        self.chat.mark_interrupted()
+        self.at(DAY, 17)
+        self.assertEqual(w.main(["--daytime", DAY.isoformat()]), 2)
+        self.assertTrue(w.tick(daytime=True))
+        self.assertIn("0 of 10", self.messages()[0])
+        self.assertFalse(any(n.read()["methods"].values()))
+        self.at(NEXT, 8)
+        self.assertFalse(w.tick(daytime=True))
+
+    def test_daytime_run_only_for_requested_day_and_verifiable_state(self):
+        self.at(DAY, 8)
+        self.assertEqual(w.main(["--daytime", NEXT.isoformat()]), 2)
+        self.assertIsNone(n.daytime())
+        n.start_daytime(DAY)
+        for value in ("topic", "reason", "count"):
+            bad = n.read()
+            bad["daytime"][value] = {"topic": "reference", "reason": "requested", "count": 1}[value]
+            with self.assertRaises(ValueError):
+                n._save(bad)
+        self.assertRaises(ValueError, n.start_daytime, NEXT)
+        n.configure(False)
+        self.assertIsNone(n.daytime())
+        n.configure(True)
+        self.assertIsNone(n.daytime())
+        n.start_daytime(DAY)
+        n.forget()
+        self.assertIsNone(n.daytime())
+
     def messages(self):
         with self.chat._transaction(False) as db:
             return [

@@ -15,6 +15,7 @@ LOCAL = {
     "local.public_lookup": "Public lookup",
     "local.browser_open": "Open web page",
     "local.nightly": "Nightly practice",
+    "local.daytime": "Daytime practice",
     "local.recall": "Recall conversation",
     "local.inference": "Local inference",
     "local.post_report": "Deliver report",

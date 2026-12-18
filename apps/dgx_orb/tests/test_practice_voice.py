@@ -290,6 +290,22 @@ class PracticeVoice(unittest.TestCase):
         self.assertFalse(voice.reconcile())
         self.assertNotIn("choice", n.read())
 
+    def test_daytime_status_and_followup_are_separate_from_tonight_and_last_night(self):
+        planned = self.send("Pick another lesson")
+        day = n.start_daytime(date.today())
+        day["scores"]["qwen"] = {"base": LESS}
+        n.save_run(day)
+        self.assertIn("1 of 10", self.send("What are you learning today?"))
+        self.assertIn("missed", self.send("What did you miss?"))
+        self.assertEqual(self.send("What are you learning tonight?"), planned)
+        self.assertIn("11/12", self.send(GREETING))
+        day["posted"] = True
+        n.save_run(day)
+        self.inbox.speak(n.report(day))
+        self.assertIn("missed", self.send("What did you get wrong?"))
+        self.settings.configure(muted=True)
+        self.assertNotIn("1 of 10", self.send("How is practice going today?"))
+
     def test_choice_is_grounded_for_open_questions_only(self):
         self.send("Choose something else to learn")
         item = self.inbox.post_human("How will that help me?")

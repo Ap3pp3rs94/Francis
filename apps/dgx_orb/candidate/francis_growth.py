@@ -29,6 +29,7 @@ TITLES = {
     "correction": "Keeping corrections",
     "reference": "Names and versions",
     "evidence": "Checking evidence",
+    "capability": "Knowing my capabilities",
 }
 REASONS = {
     "requested": "Chosen at your request.",
@@ -69,6 +70,27 @@ class Lesson:
 
 
 @dataclass(frozen=True)
+class Daytime:
+    day: str
+    rounds: tuple
+    scores: tuple
+    posted: bool
+
+    @property
+    def progress(self):
+        return f"Daytime · {sum(self.rounds)}/10 rounds complete"
+
+    def describe(self):
+        yield self.day + " · " + self.progress
+        yield "Check which tools are available and which actions have confirmation."
+        yield f"Qwen · {self.rounds[0]}/5 rounds. Bolt · {self.rounds[1]}/5 rounds."
+        for key, before, after, adopted in self.scores:
+            yield f"{key.title()} · {before}/12 to {after}/12 · " + ("Adopted" if adopted else "Kept prior")
+        if self.posted:
+            yield "Report delivered in Reply."
+
+
+@dataclass(frozen=True)
 class Outlook:
     target: str = ""
     topic: str = ""
@@ -77,15 +99,19 @@ class Outlook:
     days: int = 0
     limited: bool = False
     history: tuple = ()
+    daytime: Daytime | None = None
 
     @property
     def topics(self):
-        return tuple(dict.fromkeys(t for t in (self.topic, *(r.topic for r in self.history)) if t))
+        extra = "capability" if self.daytime else ""
+        return tuple(dict.fromkeys(t for t in (self.topic, extra, *(r.topic for r in self.history)) if t))
 
     def latest(self, topic):
         return next((r for r in self.history if r.topic == topic), None)
 
     def describe(self, topic):
+        if self.daytime and topic == "capability":
+            yield from self.daytime.describe()
         if topic == self.topic and topic:
             yield ("Chosen for tonight · " if self.basis == "requested" else "Possible practice tonight · ") + TITLES[
                 topic
@@ -111,7 +137,7 @@ def project(target, progress):
     history = []
     for row in data.get("history", ()):
         history.append([row[k] for k in ("day", "topic", "basis", "scores", "limited")])
-    return [
+    wire = [
         target,
         data.get("topic", ""),
         data.get("basis", ""),
@@ -120,10 +146,47 @@ def project(target, progress):
         data.get("limited", False),
         history,
     ]
+    if session := data.get("daytime"):
+        wire.append([session[key] for key in ("day", "rounds", "scores", "posted")])
+    return wire
+
+
+def _scores(scores):
+    if type(scores) not in (list, tuple) or len(scores) > 2:
+        raise ValueError
+    seen = set()
+    for engine, before, after, gain in scores:
+        if (
+            engine not in ("bolt", "qwen")
+            or engine in seen
+            or not all(type(x) is int and 0 <= x <= 12 for x in (before, after))
+            or type(gain) is not bool
+            or gain
+            and before >= after
+        ):
+            raise ValueError
+        seen.add(engine)
+    return tuple(tuple(s) for s in scores)
 
 
 def decode(message):
-    target, topic, basis, count, days, limited, history = message
+    target, topic, basis, count, days, limited, history, *extra = message
+    session = None
+    if extra:
+        ((stamp, rounds, scores, posted),) = extra
+        if (
+            date.fromisoformat(stamp).isoformat() != stamp
+            or stamp > date.today().isoformat()
+            or type(rounds) not in (tuple, list)
+            or len(rounds) != 2
+            or not all(type(n) is int and 0 <= n <= 5 for n in rounds)
+            or type(posted) is not bool
+        ):
+            raise ValueError
+        scores = _scores(scores)
+        if {s[0] for s in scores} != {k for k, n in zip(("qwen", "bolt"), rounds, strict=True) if n == 5}:
+            raise ValueError
+        session = Daytime(stamp, tuple(rounds), scores, posted)
     if not (
         re.fullmatch(r"(?:[0-9a-f]{64})?", target)
         and type(count) is int
@@ -158,22 +221,10 @@ def decode(message):
             or name not in TITLES
             or reason not in REASONS
             or type(partial) is not bool
-            or type(scores) not in (list, tuple)
-            or len(scores) > 2
-            or len(set(s[0] for s in scores)) != len(scores)
         ):
             raise ValueError
-        for engine, before, after, gain in scores:
-            if (
-                engine not in ("bolt", "qwen")
-                or not all(type(x) is int and 0 <= x <= 12 for x in (before, after))
-                or type(gain) is not bool
-                or gain
-                and before >= after
-            ):
-                raise ValueError
-        runs.append(Lesson(day, name, reason, tuple(tuple(s) for s in scores), partial))
-    return Outlook(target, topic, basis, count, days, limited, tuple(runs))
+        runs.append(Lesson(day, name, reason, _scores(scores), partial))
+    return Outlook(target, topic, basis, count, days, limited, tuple(runs), session)
 
 
 def collect(life):

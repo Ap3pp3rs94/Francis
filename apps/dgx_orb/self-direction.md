@@ -97,9 +97,17 @@ With private work enabled, a fresh review can reuse a verified finding on the sa
 
 The automatic preload predictor keeps up to 64 local timing samples and hashed turn references. It checks that both turns remain complete and adjacent in the same Reply session within two minutes. Three or more matching transitions with at least three quarters of the recent votes can change whether the alternate model is prepared. A manual selection still wins. The measurements cover preparation and prediction matches. They cannot by themselves establish a speed improvement.
 
+### Daytime capability practice
+
+A one-day session checks how well Francis distinguishes an available capability from a confirmed action. The exercise includes file access, creative tools, learning limits and action receipts. Each case uses fictional requests and supplied facts. Practice never calls the example tools.
+
+Open **Life journal → Knowing my capabilities** or ask **“What are you learning today?”** Each saved round represents six exercises. The map lists Qwen and Bolt separately and lights **Daytime practice** during an actual batch. A waiting session has no active link. Tonight’s choice has its own entry.
+
+With [the local timer installed](README.md#nightly-practice), a session can run between 7 AM and 5 PM on the requested local date. The timer checks every ten minutes. Chat, pause, mute, model choice, memory limits and private work settings take priority. An interrupted round needs a fresh attempt. Passing methods can guide related Auto answers. The timer can deliver one private report that day after ten rounds or after the cutoff, subject to quiet hours. The report identifies incomplete comparisons. There is no automatic daytime enrollment tomorrow.
+
 ### Nightly practice
 
-Ask **“Choose a different skill to practice tonight”** to have Francis choose one of his five exercises. He skips the last skill and any choice already waiting. He looks for another difficulty first. Otherwise he picks a skill he has tested least recently, favoring evidence checks when tied. **Life journal** shows the choice separately from scores and observed difficulties. Asking about his ability to learn leaves the plan unchanged.
+Ask **“Choose a different skill to practice tonight”** to have Francis choose one of his six skills. He skips the last skill and any choice already waiting. He looks for another difficulty first. Otherwise he picks a skill he has tested least recently, favoring evidence checks when tied. **Life journal** shows the choice separately from scores and observed difficulties. Asking about his ability to learn leaves the plan unchanged.
 
 The choice applies to one overnight run. Francis stores the local date, the topic and a hash of the request identifier. He checks that the exchange is complete and retained before using the choice. Deleting the request before the run or turning off nightly practice cancels the choice. A new request replaces it. The normal idle, privacy and Auto requirements still apply. If the run is missed, Francis returns to ordinary selection on the following night.
 
@@ -109,7 +117,7 @@ If his latest reply denies a lesson he can verify, the journal watcher can send 
 
 After midnight, Francis chooses one skill from the previous calendar day in Spark local time. He looks for corrections, focused retries and specific uncertainty in ordinary Auto conversations. He also checks dated reviews for missed forecasts. These are clues about where practice could help. A change of plan alone does not prove an error.
 
-The five skills cover corrections, multiple requirements, calculations and units, separating evidence from assumptions, and matching names or versions to the right subject. Francis can recheck a simple integer calculation or validate a response to a request for JSON only. A confirmed mismatch has the most weight, followed by explicit feedback, a missed forecast, a retry and uncertainty. Repeated clues add up. Past difficulties break ties between equally weighted topics. Without a clear signal he can recheck a missed exercise from the last morning once, then choose a skill he has checked least recently. The report explains the choice.
+The six skills cover corrections, multiple requirements, calculations and units, checking evidence, matching names or versions to the right subject, and checking capabilities against actual limits. Francis can recheck a simple integer calculation or validate a response to a request for JSON only. A confirmed mismatch has the most weight, followed by explicit feedback, a missed forecast, a retry and uncertainty. Repeated clues add up. Past difficulties break ties between equally weighted topics. Without a clear signal he can recheck a missed exercise from the last morning once, then choose a skill he has checked least recently. The report explains the choice.
 
 For each qualifying turn Francis retains the local date, a hash of a random message identifier and two category labels. He checks for a completed, retained Reply pair before using a signal. At most 256 recent signals and 31 daily results are kept in the private journal. Rolling over removes processed signals. Each model keeps separate evidence for its best verified method on each skill. No transcript or generated advice goes into this record.
 

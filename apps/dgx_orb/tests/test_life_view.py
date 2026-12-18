@@ -115,6 +115,18 @@ class LifeView(unittest.TestCase):
         self.assertNotIn(key, [n.key for n in nodes])
         self.assertNotIn("7/12", str(self.feed._life_content(key)))
 
+    def test_daytime_results_do_not_linger_as_work_between_rounds(self):
+        data = life.growth.Daytime("2026-01-01", (1, 2), (), False)
+        plan = life.growth.Outlook("", "evidence", "requested", daytime=data)
+        first = "local.daytime"
+        second = "lesson.study.capability"
+        for keys in ({first}, {second}, {first, "lesson.study.evidence"}):
+            self.assertFalse(life.lessons.active(plan, keys))
+        (edge,) = life.lessons.active(plan, {first, second})
+        self.assertEqual(edge.a, "cap-@local.daytime")
+        self.assertEqual(edge.b, "francis-lesson-capability")
+        self.assertIn("3/10", edge.detail)
+
     def test_only_paired_live_calls_light_the_related_lesson(self):
         plan = life.growth.Outlook("", "reference", "retry", 1, 1)
         for marker, call in (("study", "nightly"), ("apply", "inference")):
