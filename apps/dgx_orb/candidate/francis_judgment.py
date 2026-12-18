@@ -9,6 +9,7 @@ import json
 import os
 import re
 
+import francis_activity as activity
 import francis_business as business
 import francis_inquiry as inquiry
 import francis_predictions as forecasts
@@ -118,6 +119,10 @@ def _save(state):
     business._save(_FILE, state)
 
 
+def _focus(key):
+    return "venture" if key.startswith("venture_") else key
+
+
 def _resolve(state):
     # Score each forecast once. A change in priority, a human opinion or a
     # second look at the same numbers never counts as an independent result.
@@ -129,7 +134,7 @@ def _resolve(state):
         if status != "pending":
             r["scorecard"] = status
             r["why"] = reason
-            changed.append(f"Prediction #{r['id']} was {status}. {reason}")
+            changed.append(r)
     return changed
 
 
@@ -218,7 +223,8 @@ def _record(state, snapshot, selected, kind, proposal=None, resolved=()):
     else:
         change = f"I reconsidered #{prev['id']} using the same observations. This proposal still needs a test."
     if resolved:
-        change = resolved[-1] + " " + change
+        last = resolved[-1]
+        change = f"Prediction #{last['id']} was {last['scorecard']}. {last['why']} " + change
     # Never count the same baseline twice, even if several models discuss it.
     prediction = forecasts.predict(business.ROOT, selected.key, today=date.today())
     if prediction and any(
@@ -235,18 +241,31 @@ def _record(state, snapshot, selected, kind, proposal=None, resolved=()):
     )
     state["events"] = (state["events"] + [item])[-_LIMIT:]
     _save(state)
+    # Publish outcomes only after the notebook commit. Never copy a claim,
+    # hypothesis, offer name or reviewer count to the display.
+    for result in resolved:
+        activity.emit("prediction", result["scorecard"], ref=result["id"], focus=_focus(result["key"]))
+    revised = prev and (prev["result"] or _overstated(prev) or prev["focus"] != item["focus"])
+    activity.emit("review", "revised" if revised else "saved", ref=item["id"], focus=_focus(item["key"]))
     return item
 
 
-def _review(state):
+def _review(state, *, requested=False):
     snapshot, choices = _assess(state)
     current = state["events"][-1] if state["events"] else None
     resolved = _resolve(state)
     if current and current["snapshot"] == snapshot and not current["result"] and not resolved:
+        if requested:
+            activity.emit("review", "checked", ref=current["id"], focus=_focus(current["key"]))
         return current
-    if resolved:
-        snapshot, choices = _assess(state)
-    return _record(state, snapshot, choices[0], "review", resolved=resolved)
+    activity.emit("review", "comparing", focus=_focus(choices[0].key))
+    try:
+        if resolved:
+            snapshot, choices = _assess(state)
+        return _record(state, snapshot, choices[0], "review", resolved=resolved)
+    except _ERRORS:
+        activity.emit("review", "unavailable")
+        raise
 
 
 def _summary(r):
@@ -417,10 +436,14 @@ def handle(body):
             if q == "/judgment forget":
                 state.update(paused=True, events=[], last_idle="")
                 _save(state)
+                if not activity.clear("review", "prediction"):
+                    return "I cleared and paused the notebook. The map was busy. Use /judgment forget again to clear its review numbers."
+                activity.emit("review", "paused")
                 return "I cleared the independent review notebook and paused it. Your conversations and source records remain."
             if q in ("/judgment pause", "/judgment resume"):
                 state["paused"] = q.endswith("pause")
                 _save(state)
+                activity.emit("review", "paused" if state["paused"] else "waiting")
                 return _PAUSED if state["paused"] else "Independent review resumed."
             if q == "/judgment predictions":
                 if not state["paused"]:
@@ -466,7 +489,7 @@ def handle(body):
                     return f"Recorded {outcome} for #{number}. The current review stays open."
                 return _display(_review(state))
             if q == "/judgment" or _ASK.fullmatch(body):
-                return _PAUSED if state["paused"] else _display(_review(state))
+                return _PAUSED if state["paused"] else _display(_review(state, requested=True))
             return _HELP
     except _ERRORS:
         return _UNAVAILABLE

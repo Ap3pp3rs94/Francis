@@ -130,6 +130,22 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-17 - Live activity on the DGX Orb map
+
+The [activity display](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)
+shows local Reply phases, engine preparation, goal selection, reviews, prediction
+outcomes and business operations. Find opens a timestamped snapshot of recent
+events. The feed carries fixed status codes and identifiers. It cannot trigger
+work. The [staging helper](../../apps/dgx_orb/map/attach.py) requires a
+compatible host renderer, which remains outside the public source.
+
+The packaged and installed-source copies each passed 246 offline tests and
+four scenario dry runs. A Spark accepted the renderer without restarting.
+An on-device challenge showed model preparation, evaluation and completion
+in the rendered strip, with no change to the review notebook. Very short
+steps can finish between samples. A completed reply alone does not establish
+a business outcome.
+
 ### 2026-12-17 - Independent local review and prediction checks
 
 The [judgment notebook](../../apps/dgx_orb/self-direction.md#independent-judgment)

@@ -11,6 +11,18 @@ Start in Reply with **“What are you trying to accomplish?”** Francis can cho
 | `/venture new` | Have Francis choose a buyer, problem, offer, test and success criterion, then save a private preview |
 | `/paper` | See the portfolio simulator commands |
 
+## Live activity on the map
+
+Open the Orb map. The pinned strip stays in place while you pan or zoom. During a turn it shows the current step and the local model when known. It also covers goal selection, background preparation, independent reviews, prediction outcomes, private offers, ATOM checks and paper simulations. A model process starting is separate from a successful reply.
+
+Use **Find → Live activity** on the main map for a timestamped snapshot of concurrent work and recent outcomes. Reopen the result to refresh the snapshot. The pinned strip continues updating. If an item has a review number, use `/judgment show 3` in Reply with that number to see the evidence and proposed test.
+
+- **LIVE** means the step has a recent signal from the same running process. The timer measures time in the displayed step.
+- **LAST** shows a finished step. **CHECK** flags a missed prediction, unverified result or discarded proposal.
+- **PAUSED** and **WAITING** describe the named activity. **QUIET** means no recent activity was reported. **STALE** means the display needs a fresh sample.
+
+The visible strip samples about four times a second. A fast step can pass between samples. Updates are best effort so a busy display cannot delay work. The feed is separate from chat. It stores fixed activity codes, broad topics, engine names, review numbers, process identifiers and timing under `~/.local/share/francis/activity`. It excludes messages, tool arguments, amounts, customer records and model prose. Each category has one current step and up to two recent outcomes. The map ignores active signals older than 150 seconds, outcomes older than a day and records from a prior boot.
+
 ## Independent judgment
 
 Ask **“What changed your mind?”** in Reply. Francis compares fresh access notices, the weakest step in the latest ATOM customer group and interest in active drafts. He considers conflicting evidence, small samples, possible alternative explanations and the cost of testing a proposal. A notice that signup is closed can reflect an intentional pilot. A different offer with repeatable demand can take priority.

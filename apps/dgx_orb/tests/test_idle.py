@@ -84,6 +84,7 @@ class Scheduler(unittest.TestCase):
 
 class Reflection(unittest.TestCase):
     def setUp(self):
+        self.signals = self.enterContext(patch.object(idle.activity, "emit"))
         self.judgment = Mock()
         self.judgment.prepare_idle.return_value = [{"role": "user", "content": "A question"}]
         self.models = Mock()
@@ -122,6 +123,20 @@ class Reflection(unittest.TestCase):
                 self.private.return_value.__exit__.assert_called_once()
                 self.judgment.finish_idle.assert_called_once_with(self.judgment.prepare_idle.return_value, "sample")
                 self.models.remember.assert_not_called()
+
+    def test_map_only_shows_completed_review_after_commit(self):
+        for prose, last in (("Discarded", "discarded"), ("#7", "complete")):
+            self.signals.reset_mock()
+            self.judgment.finish_idle.return_value = prose
+            idle._reflect()
+            self.assertEqual(
+                [c.args[1] for c in self.signals.call_args_list], ["preparing", "challenging", "comparing", last]
+            )
+            self.assertTrue(all(c.kwargs == {"engine": "qwen"} for c in self.signals.call_args_list))
+        self.model.generate.side_effect = SystemExit
+        with self.assertRaises(SystemExit):
+            idle._reflect()
+        self.assertEqual(self.signals.call_args.args, ("model", "cancelled"))
 
     def test_not_due_low_memory_or_busy_engine(self):
         self.judgment.prepare_idle.return_value = None

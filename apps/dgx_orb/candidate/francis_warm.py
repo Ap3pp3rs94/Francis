@@ -94,7 +94,7 @@ def _channel(*, hint=False):
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
-                        env={"LANG": "C.UTF-8", "PATH": "/usr/bin:/bin"},
+                        env={"HOME": str(Path.home()), "LANG": "C.UTF-8", "PATH": "/usr/bin:/bin"},
                     )
 
             # No task is sent until the listener and global lease are established.
@@ -200,6 +200,14 @@ class _Worker:
     expires: float
 
 
+def _warm_event(phase, key):
+    # Losing a map update must never change a lease or launch decision.
+    with suppress(Exception):
+        import francis_activity
+
+        francis_activity.emit("warmup", phase, engine=key)
+
+
 class Pool:
     def __init__(self):
         self.workers = {}
@@ -252,7 +260,17 @@ class Pool:
             if automatic and key == "qwen":
                 return self.acquire("bolt")
             return None
-        self._start(key)
+        if not speculate:
+            self._start(key)
+            return key
+        _warm_event("preparing", key)
+        try:
+            self._start(key)
+        except Exception:
+            _warm_event("unavailable", key)
+            raise
+        # The process was launched. Only a later lease verifies model readiness.
+        _warm_event("complete", key)
         return key
 
 

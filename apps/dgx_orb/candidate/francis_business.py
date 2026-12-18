@@ -1,5 +1,6 @@
 """Local product evidence and business drafts. Never connect to billing or brokerage APIs."""
 
+from contextlib import contextmanager
 from datetime import date
 import json
 import os
@@ -8,6 +9,7 @@ import re
 import stat
 import tempfile
 
+import francis_activity as activity
 import francis_atom_check as atom
 
 ROOT = Path.home() / ".local/share/francis/operations"
@@ -226,6 +228,29 @@ def status():
     return "\n\n".join(result)[:3200]
 
 
+def _signal(phase, focus):
+    try:
+        activity.emit("business", phase, focus=focus)
+    except Exception:
+        pass  # Map availability must never affect a transaction or cause a retry.
+
+
+@contextmanager
+def _operation(phase, focus):
+    """A rejected command or interrupted write must never look like a save."""
+    outcome = "unavailable"
+
+    def done(state="saved"):
+        nonlocal outcome
+        outcome = state
+
+    _signal(phase, focus)
+    try:
+        yield done
+    finally:
+        _signal(outcome, focus)
+
+
 def local(body):
     """Direct human controls only. Never pass these requests or receipts to model history."""
     if not is_command(body):
@@ -237,29 +262,51 @@ def local(body):
         if not body.isprintable():
             return HELP
         if francis_paper.is_command(body):
-            return francis_paper.reply(body, folder())
+            if not body.startswith(("/paper new ", "/paper fund ", "/paper buy ", "/paper sell ", "/paper mark ")):
+                return francis_paper.reply(body, folder())
+            with _operation("simulating", "simulation") as done:
+                receipt = francis_paper.reply(body, folder())
+                # The simulator and venture store return text even on rejection.
+                # Only their explicit success receipts acknowledge committed writes.
+                if receipt.partition("\n")[2].startswith(
+                    ("Created a simulated portfolio.", "Added $", "Bought ", "Sold ", "Set SIM-")
+                ):
+                    done()
+                return receipt
         if francis_ventures.is_command(body):
-            return francis_ventures.reply(body, folder())
+            if not re.match(r"^/venture +(?:log|pause|resume) +", body, re.I):
+                return francis_ventures.reply(body, folder())
+            with _operation("comparing", "venture") as done:
+                receipt = francis_ventures.reply(body, folder())
+                if receipt.startswith(("Recorded cumulative counts for #", "Paused for #", "Resumed for #")):
+                    done()
+                elif receipt.startswith("Unchanged for #"):
+                    done("complete")
+                return receipt
         if body == "/business":
             return status()
         if body == "/business check":
-            try:
-                observe(atom.check())
-            except (RuntimeError, ValueError, OSError):
-                return "I couldn’t verify the public ATOM page. The previous dated reading is unchanged."
+            with _operation("reading", "public_access") as done:
+                try:
+                    observe(atom.check())
+                except (RuntimeError, ValueError, OSError):
+                    return "I couldn’t verify the public ATOM page. The previous dated reading is unchanged."
+                done()
             return status()
         match = re.fullmatch(r"/business cohort (\d{4}-\d\d-\d\d)((?: [0-9]{1,10}){5})", body)
         if match:
-            obj = {"start": match[1], "counts": [int(v) for v in match[2].split()]}
-            try:
-                day, nums = _cohort(obj)
-            except ValueError:
-                return "Use a valid date through today. Each stage must have no more people than the one before it."
-            old = _read("cohort.json")
-            if old and day < _cohort(old)[0]:
-                return "This group predates the current cohort. The current reading is unchanged."
-            _save("cohort.json", obj)
-            return f"Updated the local cohort for {day.isoformat()}. " + _next(nums)
+            with _operation("comparing", "atom_cohort") as done:
+                obj = {"start": match[1], "counts": [int(v) for v in match[2].split()]}
+                try:
+                    day, nums = _cohort(obj)
+                except ValueError:
+                    return "Use a valid date through today. Each stage must have no more people than the one before it."
+                old = _read("cohort.json")
+                if old and day < _cohort(old)[0]:
+                    return "This group predates the current cohort. The current reading is unchanged."
+                _save("cohort.json", obj)
+                done()
+                return f"Updated the local cohort for {day.isoformat()}. " + _next(nums)
         return HELP
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, OverflowError):
         return "I couldn’t verify the local business record. Check the current state before trying again."
@@ -274,13 +321,19 @@ def finish(raw):
     try:
         import francis_ventures
 
-        fields = json.loads(raw, object_pairs_hook=unique)
-        if (
-            type(fields) is not dict
-            or set(fields) != set(_KEYS)
-            or any(type(v) is not str or not v.strip() or not v.isprintable() for v in fields.values())
-        ):
-            raise ValueError
-        return francis_ventures.add(folder(), fields)
+        with _operation("drafting", "offer") as done:
+            fields = json.loads(raw, object_pairs_hook=unique)
+            if (
+                type(fields) is not dict
+                or set(fields) != set(_KEYS)
+                or any(type(v) is not str or not v.strip() or not v.isprintable() for v in fields.values())
+            ):
+                raise ValueError
+            receipt = francis_ventures.add(folder(), fields)
+            if receipt.startswith("Saved draft #"):
+                done()
+            elif receipt.startswith("Existing draft #"):
+                done("complete")
+            return receipt
     except (OSError, ValueError, TypeError, RuntimeError, KeyError, RecursionError):
         return "I couldn’t verify a complete offer. Check /venture for saved drafts."

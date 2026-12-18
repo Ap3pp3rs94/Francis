@@ -1,0 +1,92 @@
+"""Stage the Map activity display in a new private folder, leaving the source renderer untouched."""
+
+import argparse
+import ast
+import os
+from pathlib import Path
+import stat
+
+
+HERE = Path(__file__).resolve().parent
+LIMIT = 262144  # FieldReloader's source limit, in bytes
+SUPPORT = (HERE.parent / "candidate" / "francis_activity.py", HERE / "francis_map_activity.py")
+
+# Each anchor must be an entire, direct statement in its original scope.
+HOOKS = (
+    (None, "import map_signals", "", "import francis_map_activity as map_activity\n_feed = map_activity.Feed()"),
+    ("snapshot", "    return attach_connections(nodes,catalog,probe[1])", "    nodes.extend(_feed.nodes(Node))", ""),
+    ("inspect", "    if not ref:return head,lines", "    if node.key == map_activity.KEY: return _feed.inspect()", ""),
+    ("draw_zoom_control", "    console.zoom(c,zoom_rect(w,h),scale)", "", "    _feed.paint(c,w,h,console)"),
+    (
+        "draw_labels",
+        "    blocked=[(cx-43,cy-44,cx+43,cy+61),\n"
+        "             (0,0,w,70),(0,h-75,w,h),(0,71,min(w,749),119),(w-186,71,w,119)]",
+        "",
+        "    blocked.extend(_feed.blocked(w,h))",
+    ),
+)
+
+
+def integrate(text: str) -> str:
+    """Insert the display hooks into the supported renderer without importing or running it."""
+    if "map_activity" in text or "_feed" in text:
+        raise ValueError("Renderer already includes activity hooks or conflicting names.")
+    tree = ast.parse(text)
+    lines = text.split("\n")
+    for scope, anchor, before, after in HOOKS:
+        body = tree.body
+        if scope:
+            functions = [s for s in body if isinstance(s, ast.FunctionDef) and s.name == scope]
+            if len(functions) != 1:
+                raise ValueError(f"Expected one renderer function named {scope}.")
+            body = functions[0].body
+        if text.count(anchor) != 1 or not any("\n".join(lines[s.lineno - 1 : s.end_lineno]) == anchor for s in body):
+            raise ValueError(f"Unexpected or ambiguous renderer code in {scope or 'imports'}.")
+    for _, anchor, before, after in HOOKS:
+        text = text.replace(anchor, "\n".join(part for part in (before, anchor, after) if part))
+    if len(text.encode("utf-8")) > LIMIT:
+        raise ValueError("Patched renderer exceeds the Map loader's size limit.")
+    compile(text, "activity_field.py", "exec")
+    return text
+
+
+def read_source(path: Path) -> bytes:
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError(f"Expected a regular file for {path.name}.")
+        data = stream.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise ValueError(f"Source too large for {path.name}.")
+    compile(data, path.name, "exec")
+    return data
+
+
+def stage(source: Path, destination: Path) -> None:
+    """Validate all inputs before creating an isolated, three-file preview."""
+    renderer = integrate(read_source(source).decode("utf-8"))
+    modules = {"activity_field.py": renderer.encode("utf-8")}
+    modules.update((path.name, read_source(path)) for path in SUPPORT)
+    destination.mkdir(mode=0o700, exist_ok=False)
+    folder = os.open(destination, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(folder)
+        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("Expected a private folder owned by the current user.")
+        for name, data in modules.items():
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+    finally:
+        os.close(folder)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, metavar="activity_field.py")
+    parser.add_argument("destination", type=Path, metavar="NEW_DIR")
+    args = parser.parse_args()
+    try:
+        stage(args.source, args.destination)
+    except (OSError, ValueError, SyntaxError) as exc:
+        parser.error(str(exc))
+    print("Staged three Map modules. The running renderer is unchanged.")

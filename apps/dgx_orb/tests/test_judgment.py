@@ -33,6 +33,7 @@ class Judgment(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         for obj, k, path in (
             (b, "ROOT", "ops"),
+            (j.activity, "ROOT", "activity"),
             (models, "STATE_DIR", "mode"),
             (j, "STOP", "stop"),
             (chat, "STOP", "stop"),
@@ -161,6 +162,30 @@ class Judgment(unittest.TestCase):
         self.assertEqual(j._load()["serial"], 2)
         self.assertIn("prior", j.handle("/challenge")[-1]["content"])
 
+    def test_map_has_no_questions_and_forget_clears_review_numbers(self):
+        self.evidence()
+        self.send("/challenge")
+        current = next(row for row in j.activity.read() if row["lane"] == "review")
+        self.assertEqual((current["ref"], current["phase"]), (1, "saved"))
+        self.assertNotIn(PROPOSAL["question"], (j.activity.ROOT / "review.json").read_text())
+        before = (j.activity.ROOT / "review.json").read_bytes()
+        j.priority()
+        self.assertEqual(before, (j.activity.ROOT / "review.json").read_bytes())
+        self.send("/judgment pause")
+        self.assertIn("paused", [r["phase"] for r in j.activity.read()])
+        self.send("/judgment resume")
+        self.assertIn("waiting", [r["phase"] for r in j.activity.read()])
+        j.activity.emit("prediction", "confirmed", ref=1)
+        self.send("/judgment forget")
+        self.assertFalse(any(r["ref"] for r in j.activity.read()))
+
+    def test_no_reported_save_on_failure(self):
+        self.evidence()
+        with patch.object(j, "_save", side_effect=OSError):
+            self.send("/judgment")
+        self.assertEqual([r["phase"] for r in j.activity.read() if r["lane"] == "review"], ["unavailable"])
+        self.assertFalse(any(r["live"] for r in j.activity.read()))
+
     def test_missed_forecast_is_reported_only_once(self):
         self.evidence()
         self.send("/venture log 1 10 8")
@@ -171,6 +196,8 @@ class Judgment(unittest.TestCase):
         self.send("/venture log 1 20 9")
         self.assertIn("missed", self.send("/judgment"))
         self.assertIn("1 missed", self.send("/judgment predictions"))
+        outcome = next(r for r in j.activity.read() if r["lane"] == "prediction")
+        self.assertEqual((outcome["ref"], outcome["phase"], outcome["focus"]), (1, "missed", "venture"))
         self.send("/venture log 1 30 19")
         self.assertIn("missed", self.send("/judgment show 1"))
         # All ten additional requests could have come from the original group.

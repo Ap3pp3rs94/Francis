@@ -1,0 +1,113 @@
+"""Check the Map hooks with a synthetic renderer and a disposable folder."""
+
+from pathlib import Path
+import stat
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "map"))
+import attach
+
+
+FIXTURE = """import map_signals
+
+def snapshot():
+    nodes,catalog,probe = ['base'],None,(None,True)
+    return attach_connections(nodes,catalog,probe[1])
+
+def inspect(root,node):
+    head,lines,ref = 'base',[],None
+    if not ref:return head,lines
+
+def draw_zoom_control(c,w,h,scale):
+    console.zoom(c,zoom_rect(w,h),scale)
+
+def draw_labels(w,h):
+    cx,cy = 0,0
+    blocked=[(cx-43,cy-44,cx+43,cy+61),
+             (0,0,w,70),(0,h-75,w,h),(0,71,min(w,749),119),(w-186,71,w,119)]
+    return blocked
+"""
+
+
+class MapHooks(unittest.TestCase):
+    def test_hooks_preserve_existing_nodes_inspection_and_zoom(self):
+        feed = Mock()
+        feed.nodes.return_value = ["activity"]
+        feed.inspect.return_value = ("Activity", ["Reading"])
+        feed.blocked.return_value = [(10, 20, 30, 40)]
+        module = SimpleNamespace(KEY="activity", Feed=lambda: feed)
+        console = Mock()
+        env = dict(Node=str, console=console, zoom_rect=lambda w, h: (w, h), attach_connections=lambda rows, *_: rows)
+        with patch.dict(sys.modules, map_signals=SimpleNamespace(), francis_map_activity=module):
+            exec(attach.integrate(FIXTURE), env)
+        self.assertEqual(env["snapshot"](), ["base", "activity"])
+        feed.nodes.assert_called_once_with(str)
+        self.assertEqual(env["inspect"](None, SimpleNamespace(key="base")), ("base", []))
+        self.assertEqual(env["inspect"](None, SimpleNamespace(key="activity")), ("Activity", ["Reading"]))
+        env["draw_zoom_control"](None, 900, 700, 1.0)
+        console.zoom.assert_called_once_with(None, (900, 700), 1.0)
+        feed.paint.assert_called_once_with(None, 900, 700, console)
+        self.assertEqual(env["draw_labels"](900, 700)[-1], (10, 20, 30, 40))
+
+    def test_rejects_unsupported_ambiguous_and_repeated_hooks(self):
+        for source in (
+            attach.integrate(FIXTURE),
+            FIXTURE.replace("probe[1]", "probe[0]"),
+            FIXTURE.replace("def inspect(", "def describe("),
+            FIXTURE.replace("    console.zoom", "    if scale:\n        console.zoom"),
+            FIXTURE.replace("    if not ref", "    if not ref:return head,lines\n    if not ref"),
+            FIXTURE + "import map_signals\n",
+            FIXTURE + "def snapshot(): pass\n",
+            FIXTURE + "##" + ("x" * attach.LIMIT),
+        ):
+            with self.assertRaises(ValueError):
+                attach.integrate(source)
+
+
+class PrivateStage(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        parent = Path(directory.name)
+        self.source = parent / "activity_field.py"
+        self.source.write_text(FIXTURE, encoding="utf-8")
+        self.support = tuple(parent / p.name for p in attach.SUPPORT)
+        for path in self.support:
+            path.write_text("raise RuntimeError('staging should never execute sources')\n", encoding="utf-8")
+        self.enterContext(patch.object(attach, "SUPPORT", self.support))
+        self.target = parent / "preview"
+
+    def test_only_three_private_files_and_no_overwrite(self):
+        attach.stage(self.source, self.target)
+        self.assertEqual(self.source.read_text(), FIXTURE)
+        self.assertEqual(stat.S_IMODE(self.target.stat().st_mode), 0o700)
+        outputs = {p.name: p for p in self.target.iterdir()}
+        self.assertEqual(set(outputs), {"activity_field.py", "francis_activity.py", "francis_map_activity.py"})
+        self.assertEqual(outputs[self.source.name].read_text(), attach.integrate(FIXTURE))
+        for p in outputs.values():
+            self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o600)
+        for p in self.support:
+            self.assertEqual(outputs[p.name].read_bytes(), p.read_bytes())
+        outputs[self.source.name].write_text("# operator edit")
+        with self.assertRaises(FileExistsError):
+            attach.stage(self.source, self.target)
+        self.assertEqual(outputs[self.source.name].read_text(), "# operator edit")
+
+    def test_rejects_invalid_inputs_before_creating_output(self):
+        alias = self.source.with_name("alias.py")
+        alias.symlink_to(self.source)
+        with self.assertRaises(OSError):
+            attach.stage(alias, self.target)
+        self.assertFalse(self.target.exists())
+        self.support[-1].write_text("not valid Python")
+        with self.assertRaises(SyntaxError):
+            attach.stage(self.source, self.target)
+        self.assertFalse(self.target.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

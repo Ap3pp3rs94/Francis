@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 if __name__ == "__main__":
     sys.path.insert(0, str(HERE))
 
+import francis_activity as activity  # noqa: E402
 import francis_bolt as bolt  # noqa: E402
 import orb_francis_chat as adapter  # noqa: E402
 import francis_companion as companion  # noqa: E402
@@ -435,6 +436,40 @@ def _specs(specs):
 
 def respond(text, extra, history, progress=_progress, *, input_id=None, keep_warm=False):
     """Never delegate the inference decision to a provider-resolving agent."""
+    status = _ReplyActivity()
+    terminal = "unavailable"
+    try:
+        status.show("reading")
+        result = _respond(text, extra, history, progress, input_id, keep_warm, status)
+        if result["status"] == "complete" and not status.failed:
+            terminal = status.outcome
+        return result
+    finally:
+        try:
+            if STOP.exists():
+                terminal = "cancelled"
+        except OSError:
+            terminal = "unavailable"
+        status.show(terminal)
+
+
+class _ReplyActivity:
+    """Only fixed phase names and a verified local engine key reach the map."""
+
+    engine = ""
+    outcome = "complete"
+    failed = False
+
+    def show(self, phase, engine=None):
+        if engine in ("auto", "bolt", "qwen", "flash"):
+            self.engine = engine
+        try:
+            activity.emit("reply", phase, engine=self.engine)
+        except Exception:
+            pass  # A broken map must never interrupt a turn or trigger a retry.
+
+
+def _respond(text, extra, history, progress, input_id, keep_warm, status):
     deadline = time.monotonic() + 132
 
     def remaining():
@@ -452,9 +487,15 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
     if not (extra or {}).get("question"):
         investigation = judgment.handle(body)
         if isinstance(investigation, str):
+            if investigation == judgment._UNAVAILABLE:
+                status.failed = True
             return dict(status="complete", text=investigation, orb_tools_completed=[])
         brief = business.draft(body)
         if brief is None and investigation is None:
+            if body == "/business check":
+                status.show("using_tool")
+            elif body.startswith(("/paper new ", "/paper fund ", "/paper buy ", "/paper sell ", "/paper mark ")):
+                status.show("simulating")
             local = business.local(body)
             if local is not None:
                 return dict(status="complete", text=local, orb_tools_completed=[])
@@ -463,8 +504,10 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
             mode = models.parse(body)
             if keep_warm and mode in models.LABEL and notice.startswith(("Auto is on.", "Reply is set to ")):
                 if mode != "auto":
+                    status.show("preparing", mode)
                     warm.prepare(mode)
                 elif models._intent("Continue", (), history) != "flash":
+                    status.show("preparing", "bolt")
                     warm.prepare("bolt")
             return dict(status="complete", text=notice, orb_tools_completed=[])
         if brief is None and investigation is None:
@@ -478,6 +521,8 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
             task = public_web.intent(body)
             if task:
                 progress("browser" if task[0] == "open" else "response")
+                if task[0] != "private":
+                    status.show("using_tool")
                 return dict(status="complete", text=public_web.answer(task, STOP.exists), orb_tools_completed=[])
             guide = _guide(body, history)
             if guide:
@@ -488,6 +533,7 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
     elif not allowed and not (extra or {}).get("question"):
         purpose = direction.opportunity(body, thread.current is not None)
     try:
+        status.show("choosing")
         choice = models.choose(
             body,
             allowed,
@@ -496,6 +542,7 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
             purpose=bool(purpose) or brief is not None or investigation is not None,
         )
     except models.SelectionError as exc:
+        status.failed = True
         return dict(status="complete", text=str(exc), orb_tools_completed=[])
     completed = []
     tracker = Tracker()
@@ -505,6 +552,7 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
         # Load first, then sample current geometry and offer tools. A cold load
         # should never leave a desktop target or observation waiting on a model.
         progress("response")
+        status.show("preparing", choice.key)
         try:
             if keep_warm:
                 following = models.predict(choice, body, allowed)
@@ -514,6 +562,7 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
             else:
                 engine = choice.engine(close, deadline)
         except models.PrivateUnavailable as exc:
+            status.failed = True
             return dict(status="complete", text=models.issue(choice, exc), orb_tools_completed=[])
         remaining()
         specs = {}
@@ -582,6 +631,7 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
             progress(adapter.phase_for(full, event, {full}))
             tracker.feed("tool.start", event)
             timeout = min(remaining(), 80)
+            status.show("using_tool", choice.key)
             started = True
             value = bridge.call(name, args, timeout=timeout)
             _ok(type(value) in (dict, list))
@@ -623,6 +673,10 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
                     )
                 if engine is bolt:
                     params["resident"] = True
+                phase = "challenging" if investigation is not None else "drafting" if brief is not None else "thinking"
+                if purpose:
+                    phase = "rethinking" if purpose == "rethink" else "planning"
+                status.show(phase, choice.key)
                 r = engine.generate(messages, max_tokens=960, temperature=0.15, timeout=remaining(), **params)
                 remaining()
                 row = r["choices"][0]
@@ -639,10 +693,14 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
                         and 0 < len(response.strip()) <= 4000
                         and not any(x in response for x in ("<think>", "</think>", "<tool_call>", "<|im_start|>"))
                     )
+                    status.show("answering", choice.key)
                     if purpose:
                         response = direction.render(response, correction=body if purpose == "rethink" else None)
+                        status.outcome = "discarded" if response == direction.FAILED else "proposed"
                     if investigation is not None:
                         answer = judgment.finish(investigation, response)
+                        if (not investigation.topic and not answer.startswith("#")) or answer == judgment._FAILED:
+                            status.outcome = "discarded"
                     else:
                         answer = business.finish(response) if brief is not None else _plain(response, completed, body)
                     result = dict(status="complete", text=answer, orb_tools_completed=completed)
@@ -676,6 +734,7 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
                 value = dispatch(name, args, ident)
                 if name == "orb_move" and set(allowed) == {"orb_move"}:
                     remaining()
+                    status.show("answering", choice.key)
                     confirmation = _movement(value, args)
                     if keep_warm:
                         turn.verified = True
@@ -694,6 +753,7 @@ def respond(text, extra, history, progress=_progress, *, input_id=None, keep_war
                 elif name in ("orb_move", "orb_click_chrome_icon", "orb_explore_dgx") and len(specs) <= 4:
                     specs = {}
         except Exception as exc:
+            status.failed = True
             # Once a desktop call began it may have affected an application.
             # Only a pre-dispatch rate limit can offer the unanswered draft.
             if not started and isinstance(exc, bolt.RateLimited):

@@ -1,6 +1,7 @@
 # Private session state if a developer starts a helper from this checkout.
 candidate/runtime/
 operations/
+activity/
 *.sqlite*
 *.db
 *.gguf

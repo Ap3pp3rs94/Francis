@@ -44,6 +44,15 @@ class Reflection(unittest.TestCase):
         for rival in (PROPOSAL["hypothesis"], PROPOSAL["hypothesis"] + " Possibly."):
             self.assertIsNone(reflection.parse(json.dumps(dict(PROPOSAL, alternative=rival)), 1))
 
+    def test_conditional_opinion_is_allowed_but_a_promised_action_is_rejected(self):
+        system = reflection.messages("Francis", "topic", ["one observation"], "")[0]["content"]
+        self.assertIn("I would", system)
+        reversal = "If the first test fails in isolation, I would favor testing the two together."
+        self.assertEqual(reflection.parse(json.dumps(dict(PROPOSAL, reversal=reversal)), 1)["reversal"], reversal)
+        for action in ("I will publish the update.", "I'll contact a buyer.", "We’ll send the report."):
+            raw = json.dumps(dict(PROPOSAL, reversal="If the test passes, " + action))
+            self.assertIsNone(reflection.parse(raw, 1))
+
     def test_normalize_source_and_text(self):
         for source in ("0", 0, "5", 5):
             raw = json.dumps(dict(PROPOSAL, source=source, question="  Could  signup be gated? "))

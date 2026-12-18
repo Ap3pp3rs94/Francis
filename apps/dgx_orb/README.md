@@ -1,6 +1,6 @@
 # Francis on DGX Spark
 
-[Model switching](model-switching.md) · [Self-direction and business tools](self-direction.md) · [Offline report builder](release-handoff-builder.html)
+[Map activity](self-direction.md#live-activity-on-the-map) · [Model switching](model-switching.md) · [Self-direction and business tools](self-direction.md) · [Offline report builder](release-handoff-builder.html)
 
 The Linux desktop companion uses the same Francis identity and Reply conversation across local models. The desktop review can suggest an objective from verified work and recheck local ATOM evidence while idle. Ask **“What changed your mind?”** for the latest [independent review](self-direction.md#independent-judgment). The operator retains control over model selection and any external action.
 
@@ -13,6 +13,16 @@ bash apps/dgx_orb/tests/run.sh
 ```
 
 This runs isolated tests and scenario dry runs with a disposable home. The [release handoff builder](release-handoff-builder.html) also works independently. Open the downloaded HTML in a browser, choose **Load example**, edit the release checks and save Markdown or print a PDF. Closing the tab discards the form.
+
+## Activity map integration
+
+The [live strip and recent outcomes](self-direction.md#live-activity-on-the-map) use a local, read-only map layer. The [attachment helper](map/attach.py) supports an existing Linux Orb renderer with the corresponding snapshot, inspector, zoom and label hooks. From `apps/dgx_orb`, substitute the path to the existing renderer.
+
+```sh
+/usr/bin/python3 -IB map/attach.py /path/to/activity_field.py ~/francis-map-review
+```
+
+The helper checks the renderer structure and stages three files in a new private folder. It refuses ambiguous or repeated hooks. Keep this copy private because the original renderer can include local settings. Back up the originals and verify the staged files with the host loader before installing. Put `francis_activity.py` and `francis_map_activity.py` beside the renderer first, then replace `activity_field.py` atomically. The pinned strip uses the existing map controls. Refreshes of the renderer alone can reuse imported support modules, so relaunch the map after changing an already loaded dependency.
 
 ## Desktop integration
 

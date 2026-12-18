@@ -11,6 +11,7 @@ import time
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import francis_activity as activity
 import francis_private_model as pm
 from francis_warm import STOP
 
@@ -93,23 +94,44 @@ def _reflect():
         return
     mode = models.read("mode")
     key = "qwen" if mode == "auto" else mode
-    if key not in pm.MIN_MIB or pm._available() < pm.MIN_MIB[key] + 16384 or STOP.exists():
+    if key not in pm.MIN_MIB or STOP.exists():
         return
-    # PrivateModel refuses a busy lock. Do not evict warm weights or consult the host daemon.
-    with pm.PrivateModel(key, deadline) as model:
-        if STOP.exists() or models.read("mode") != mode:
+    if pm._available() < pm.MIN_MIB[key] + 16384:
+        activity.emit("model", "waiting", engine=key)
+        return
+    terminal = "unavailable"
+    activity.emit("model", "preparing", engine=key)
+    try:
+        # Do not displace warm weights or consult the host daemon.
+        with pm.PrivateModel(key, deadline) as model:
+            if STOP.exists() or models.read("mode") != mode:
+                terminal = "cancelled"
+                return
+            activity.emit("model", "challenging", engine=key)
+            reply = model.generate(
+                request, max_tokens=512, temperature=0.25, timeout=BUDGET, response_format=reflection.FORMAT
+            )
+        row = reply["choices"][0]
+        message = row["message"]
+        terminal = "discarded"
+        if row.get("finish_reason") != "stop" or any(
+            message.get(k) for k in ("tool_calls", "function_call", "refusal")
+        ):
             return
-        reply = model.generate(
-            request, max_tokens=512, temperature=0.25, timeout=BUDGET, response_format=reflection.FORMAT
-        )
-    row = reply["choices"][0]
-    message = row["message"]
-    if row.get("finish_reason") != "stop" or any(message.get(k) for k in ("tool_calls", "function_call", "refusal")):
-        return
-    raw = message.get("content")
-    if isinstance(raw, str) and 0 < len(raw) <= 4000 and time.monotonic() < deadline:
-        if models.read("mode") == mode and not STOP.exists():
-            judgment.finish_idle(request, raw)
+        raw = message.get("content")
+        if isinstance(raw, str) and 0 < len(raw) <= 4000 and time.monotonic() < deadline:
+            if models.read("mode") == mode and not STOP.exists():
+                activity.emit("model", "comparing", engine=key)
+                result = judgment.finish_idle(request, raw)
+                if isinstance(result, str) and result.startswith("#"):
+                    terminal = "complete"
+            else:
+                terminal = "cancelled"
+    except SystemExit:
+        terminal = "cancelled"
+        raise
+    finally:
+        activity.emit("model", terminal, engine=key)
 
 
 def _interrupt(*_):

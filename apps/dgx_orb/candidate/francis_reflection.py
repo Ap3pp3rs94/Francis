@@ -35,6 +35,8 @@ _INSTRUCTIONS = (
     "A missing calendar entry leaves intent unknown. If timing, scope or intent is uncertain, say what is missing. "
     "test proposes a reversible local comparison that distinguishes these explanations. Say what each would predict. "
     "reversal names the distinct result that would change your recommendation and how. "
+    "Phrase reversal as 'If [observable result], I would [revise my recommendation].' "
+    "Describe a conditional opinion. Never promise action or use 'I will', 'we will', 'I’ll' or 'we’ll'. "
     "Use one short plain English sentence per text field, under 25 words each. "
     "No invented facts, figures, past actions or results. Make the test offline using existing documents or synthetic examples. "
     "Do not propose contacting anyone, making requests to websites, trading, or changing live systems."
