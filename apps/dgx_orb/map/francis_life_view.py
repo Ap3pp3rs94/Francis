@@ -7,6 +7,8 @@ import textwrap
 import time
 
 import francis_delivery as delivery
+import francis_growth as growth
+import francis_lesson_view as lessons
 import francis_life_state as state
 import francis_live_panel as panel
 import francis_overview as overview
@@ -48,6 +50,7 @@ def member(node):
         or (
             node.parent == KEY and node.kind == "receipt" and bool(re.fullmatch("francis-brief-[a-f0-9]{24}", node.key))
         )
+        or (node.parent == KEY and node.kind == "receipt" and bool(lessons.topic(node.key)))
     )
 
 
@@ -108,6 +111,10 @@ class Snapshot:
     task: str = ""
     result: str = ""
     briefs: tuple = ()
+    outlook: growth.Outlook = growth.Outlook()
+    purpose: str = ""
+    next_aim: str = ""
+    next_subject: str = ""
 
     @property
     def active(self):
@@ -214,6 +221,8 @@ def _entries(records):
         actual = [panel.Line("section", "RECORDED", entry["date"], "CYAN"), panel.Line("title", fact)]
         if outcome:
             actual.append(panel.Line("body", "Outcome · " + outcome))
+        if entry.get("intent"):
+            actual.append(panel.Line("body", "Purpose · " + entry["intent"]))
         proposed = []
         if possibility:
             proposed.extend(
@@ -246,6 +255,39 @@ def _journal(update):
     if phase == "waiting" and data.get("next_local") is not None:
         items.append(panel.Line("hint", "Next window", data["next_local"] or "Due now", "CYAN"))
     items.extend(update.items)
+    outlook = growth.read() if phase not in ("paused", "offline") else growth.Outlook()
+    active = next((e for e in data["entries"] if e.get("active")), None)
+    candidate = next((e for e in data["entries"] if outlook.target and e.get("source") == outlook.target), None)
+    purpose = active.get("intent", "") if active and phase in state.PHASES else ""
+    next_aim = next_subject = ""
+    if purpose:
+        items.extend(
+            (
+                panel.Line("section", "CURRENT PURPOSE", "", "MINT"),
+                panel.Line("title", purpose),
+                panel.Line("body", active["fact"]),
+            )
+        )
+    elif candidate and phase == "waiting":
+        next_aim = candidate.get("intent", "")
+        next_subject = candidate["fact"]
+        items.extend(
+            (
+                panel.Line("section", "NEXT REVIEW CANDIDATE", "", "CYAN"),
+                panel.Line("title", next_aim),
+                panel.Line("body", next_subject),
+            )
+        )
+    if outlook.topics:
+        items.append(panel.Line("section", "PRACTICE", "", "CYAN"))
+        if outlook.topic:
+            items.append(panel.Line("title", "Possible lesson · " + growth.TITLES[outlook.topic]))
+            items.append(panel.Line("body", growth.REASONS[outlook.basis]))
+        if outlook.history:
+            last = outlook.history[0]
+            items.append(panel.Line("hint", growth.TITLES[last.topic], last.day, "CYAN"))
+            items.append(panel.Line("body", last.decision))
+            items.extend(panel.Line("body", s) for s in last.results())
     latest = result = ()
     for actual, proposed, action, summary in _entries(data["entries"]):
         if not latest:
@@ -291,6 +333,10 @@ def _journal(update):
         task=task,
         result=saved,
         briefs=briefs,
+        outlook=outlook,
+        purpose=purpose,
+        next_aim=next_aim,
+        next_subject=next_subject,
     )
 
 
@@ -338,7 +384,8 @@ class Feed(synapses.Feed):
         seen, keys = self._calls
         if seen is None or not 0 <= now - seen <= 1:
             keys = ()
-        return capview.active(registry, keys, rows, current)
+        calls = capview.active(registry, keys, rows, current)
+        return (*calls, *lessons.active(current.outlook, keys)) if current else calls
 
     def _paths(self, now):
         current, _ = self._reading()
@@ -364,8 +411,7 @@ class Feed(synapses.Feed):
         # Older renderers keep the same-user channel cached across hot reloads.
         import francis_focus
 
-        if "life" not in francis_focus.TOPICS:
-            francis_focus.TOPICS = francis_focus.TOPICS | {"life"}
+        francis_focus.TOPICS = francis_focus.TOPICS | {"life", *("lesson." + t for t in growth.TITLES)}
         super().enable()
 
     def _refresh(self):
@@ -398,7 +444,7 @@ class Feed(synapses.Feed):
         return current, max(0, min(1, power))
 
     def nodes(self, node):
-        # The only structural change is a real retained brief appearing or disappearing.
+        # Practice and brief nodes follow retained evidence, never a timer.
         nodes = [
             *super().nodes(node),
             *capview.local_nodes(node),
@@ -406,6 +452,7 @@ class Feed(synapses.Feed):
         ]
         current, _ = self._reading()
         if current:
+            nodes.extend(lessons.nodes(node, current.outlook))
             for key, title, stamp, _, _ in current.briefs:
                 nodes.append(node(key, KEY, title, "Private brief", "receipt", stamp, None))
         return nodes
@@ -419,7 +466,7 @@ class Feed(synapses.Feed):
             ui = _LifeStyle(ui, current, box)
         super().paint(c, w, h, ui)
         if main and self._shown and (w, h) == self._shown[:2] and (area := overview.rect(w, h, self._selected)):
-            overview.panel(c, style, area, *self._shown[2:])
+            overview.panel(c, style, area, *self._shown[2:], quiet=lessons.idle)
 
     def _details(self, lane):
         view, active = super()._details(lane)
@@ -433,6 +480,12 @@ class Feed(synapses.Feed):
                 active = True
         if lane is None and (current := self._reading()[0]):
             items = view.items if active or not current.active else ()
+            if current.purpose:
+                items = (
+                    *items,
+                    panel.Line("section", "CURRENT PURPOSE", "", "MINT"),
+                    panel.Line("body", current.purpose),
+                )
             view = replace(view, items=(*items, *current.summary))
             active = active or current.active
         return view, active
@@ -442,6 +495,8 @@ class Feed(synapses.Feed):
         if not current:
             return (panel.Line("headline", "Journal unavailable"),), False
         if key != KEY:
+            if topic := lessons.topic(key):
+                return lessons.lines(current.outlook, topic), False
             for ident, title, _, lines, _ in current.briefs:
                 if key == ident:
                     return (panel.Line("headline", title), *lines), False
@@ -451,12 +506,12 @@ class Feed(synapses.Feed):
     def _content(self):
         return (
             self._life_content(self._lane)
-            if self._lane == KEY or str(self._lane).startswith("francis-brief-")
+            if self._lane == KEY or str(self._lane).startswith("francis-brief-") or lessons.topic(self._lane)
             else super()._content()
         )
 
     def inspect(self, key=work.KEY):
-        if key != KEY and not key.startswith("francis-brief-"):
+        if key != KEY and not key.startswith("francis-brief-") and not lessons.topic(key):
             return super().inspect(key)
         items, _ = self._life_content(key)
         rows = LifeRows((row.text + "  " + row.note).strip() for row in items)
@@ -477,7 +532,7 @@ class Feed(synapses.Feed):
         return max(0, total - max(1, rect[3] - 58))
 
     def _repaint(self):
-        if self._lane == KEY or str(self._lane).startswith("francis-brief-"):
+        if self._lane == KEY or str(self._lane).startswith("francis-brief-") or lessons.topic(self._lane):
             return panel.Feed._repaint(self)
         return super()._repaint()
 
@@ -498,15 +553,27 @@ class Feed(synapses.Feed):
         paths, stale = self._shown[2:4]
         caps = tuple(edge for edge in paths[0] if edge.kind == "capability")
         self.capability_caption = capview.caption(caps, frame.get("cap_focus") and not paths[0] and not stale)
+        if practice := next((e for e in paths[0] if e.kind == "practice"), None):
+            self.capability_caption = (
+                "LIVE",
+                ("Practicing" if lessons.topic(practice.b) else "Applying") + " · " + practice.title,
+                "",
+            )
         self._selected = bool(selected)
         if self._damage is None:
             self._damage = self._shown[2:]
         self.motion.sample(self._shown[2], now)
         overview.draw(c, w, h, frame, shift, synapses._point, self._shown[2], selected, now)
+        self.motion.project(c, w, h, frame, shift, synapses._point, self._shown[2], now)
+        self.motion.watch()
+        if current:
+            lessons.draw(c, w, h, frame, shift, selected, current.outlook, paths[0])
         self._cap_boxes = capview.draw(c, ui, w, h, frame, shift, selected, caps, self.blocked(w, h)) or ()
         if current:
             overview.brief_links(c, w, h, frame, shift, synapses._point, current.briefs)
         super().present(c, w, h, frame, shift, selected, ui, factory)
+        if current and self.focus[1] == "map" and lessons.topic(selected) in current.outlook.topics:
+            self.focus = self.focus[0], "lesson." + lessons.topic(selected)
         if current and self.focus[1] == "map" and any(selected == b[0] for b in current.briefs):
             self.focus = self.focus[0], synapses.francis_focus.brief(selected, self.focus[0])
         overview.moons(c, w, h, frame, shift, synapses._point, self._shown[2][0], selected)
@@ -557,7 +624,7 @@ class Feed(synapses.Feed):
                 self._damage = paths, late, current
                 if area := overview.rect(w, h, self._selected):
                     window.queue_draw_area(*area)
-                if old[:2] != paths[:2]:
+                if old[:2] != paths[:2] or getattr(before, "outlook", None) != getattr(current, "outlook", None):
                     if box := work.activity_rect(w, h):
                         window.queue_draw_area(*box)
                     window.queue_draw_area(0, 120, w, max(1, h - 195))

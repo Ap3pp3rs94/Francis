@@ -6,7 +6,11 @@ selection. Only the UI thread projects the resulting small sets of endpoints.
 
 from dataclasses import dataclass
 import math
+import os
+import sys
+import threading
 import time
+import weakref
 
 import francis_work_map as work
 
@@ -158,7 +162,14 @@ def reading(connections, rows, current, now):
     if current and current.stage:
         working.append(Edge("francis", ACTIVITY, "Code update", current.stage))
     if current and current.signals[1]:
-        working.append(Edge("francis", JOURNAL, "Life journal", current.task or current.phase.capitalize()))
+        working.append(
+            Edge(
+                "francis",
+                JOURNAL,
+                "Life journal",
+                getattr(current, "purpose", "") or current.task or current.phase.capitalize(),
+            )
+        )
     return (*working, *active), additions, late
 
 
@@ -173,7 +184,7 @@ def rect(w, h, selected=False):
     return None
 
 
-def panel(c, ui, box, reading, stale, current):
+def panel(c, ui, box, reading, stale, current, *, quiet=None):
     active, additions, late = reading
     x, y, w, h = box
     c.save()
@@ -214,7 +225,7 @@ def panel(c, ui, box, reading, stale, current):
             c.fill()
             text(32, base, edge.title, ui.MIST, 12.5, True)
             text(32, base + 16, ("New · " if new else "") + edge.detail, color)
-        if not pairs:
+        if not pairs and not (quiet and current and not stale and not late and quiet(c, ui, box, current)):
             text(16, 63, "Waiting for a fresh reading" if stale or late else "No active connections", ui.SILVER, 13)
             text(16, 85, "Active paths", SEA, 12, True)
             text(119, 85, "New links", AMBER, 12, True)
@@ -239,23 +250,49 @@ def panel(c, ui, box, reading, stale, current):
         c.restore()
 
 
-def _path(c, a, b, kind):
+def _segments(a, b, kind):
+    """Share the exact projected control points between each wire and its moving highlight."""
     x, y = a
     dx, dy = b[0] - x, b[1] - y
-    c.move_to(x, y)
-    if kind == "branch":
-        c.line_to(*b)
-        return
     length = max(1, math.hypot(dx, dy))
     if kind == "signal":
         bend = min(0.115, 37 / length)
         mx, my = x + dx / 2 - dy * bend, y + dy / 2 + dx * bend
-        c.curve_to(x + dx / 6 - dy * bend * 2 / 3, y + dy / 6 + dx * bend * 2 / 3, mx - dx / 6, my - dy / 6, mx, my)
-        c.curve_to(mx + dx / 6, my + dy / 6, b[0] - dx / 6 - dy * bend * 2 / 3, b[1] - dy / 6 + dx * bend * 2 / 3, *b)
-    else:
-        bend = min(0.16, 54 / length)
-        mid = (x + dx / 2 - dy * bend, y + dy / 2 + dx * bend)
-        c.curve_to(*mid, *mid, *b)
+        return (
+            (
+                (x + dx / 6 - dy * bend * 2 / 3, y + dy / 6 + dx * bend * 2 / 3),
+                (mx - dx / 6, my - dy / 6),
+                (mx, my),
+            ),
+            (
+                (mx + dx / 6, my + dy / 6),
+                (b[0] - dx / 6 - dy * bend * 2 / 3, b[1] - dy / 6 + dx * bend * 2 / 3),
+                b,
+            ),
+        )
+    bend = min(0.16, 54 / length)
+    mid = (x + dx / 2 - dy * bend, y + dy / 2 + dx * bend)
+    return ((mid, mid, b),)
+
+
+def _path(c, a, b, kind):
+    c.move_to(*a)
+    if kind == "branch":
+        c.line_to(*b)
+        return
+    for first, second, end in _segments(a, b, kind):
+        c.curve_to(*first, *second, *end)
+
+
+def _position(a, b, kind, progress):
+    if kind == "branch":
+        return tuple(x + (y - x) * progress for x, y in zip(a, b))
+    pieces = _segments(a, b, kind)
+    index = min(len(pieces) - 1, int(progress * len(pieces)))
+    t = progress * len(pieces) - index
+    u = 1 - t
+    start = a if not index else pieces[index - 1][-1]
+    return tuple(x * u**3 + 3 * p * t * u**2 + 3 * q * u * t**2 + y * t**3 for x, p, q, y in zip(start, *pieces[index]))
 
 
 def _wire(c, a, b, kind, color, alpha):
@@ -373,41 +410,183 @@ def moons(c, w, h, frame, shift, point, active, selected):
         c.restore()
 
 
-class Motion:
-    """One small shift per observed change. Holding a phase never produces another start."""
+_TRAVEL = 0.72
 
-    def __init__(self):
+
+def _reduced():
+    if os.environ.get("FRANCIS_REDUCED_MOTION") == "1":
+        return True
+    gtk = sys.modules.get("gi.repository.Gtk")
+    if getattr(gtk, "Settings", None) and threading.current_thread() is threading.main_thread():
+        settings = gtk.Settings.get_default()
+        if settings:
+            return not settings.get_property("gtk-enable-animations")
+    return False
+
+
+def _glint(c, pos, color, power):
+    for size, rgb, strength in (
+        (10, color, 0.11),
+        (6, color, 0.28),
+        (3.1, color, 1),
+        (1.65, (1, 1, 1), 1),
+    ):
+        work.graph._light(c, pos, rgb, size, strength * power)
+
+
+def _rim(c, center, angle, color, energy):
+    """One matching glint along the rim, settling to a steady mark for active work."""
+    c.save()
+    try:
+        c.translate(*center)
+        c.rotate(angle)
+        radius = 34 + 4 * energy
+        span = 0.20 + 0.12 * energy
+        c.set_line_cap(1)
+        c.set_line_width(1.65 + energy)
+        c.set_source_rgba(*color, 0.78)
+        c.arc(0, 0, radius, -span, span)
+        c.stroke()
+        if energy:
+            _glint(c, (radius, 0), color, energy)
+    finally:
+        c.restore()
+
+
+class Motion:
+    """One shared clock for the compact Orb and the projected map. Each change travels once."""
+
+    def __init__(self, *, reduced=None):
         self._state = {}
+        self._last = None
+        self._late = True
+        self._angles = {}
+        self._viewport = None
+        self._timer = False
+        self._reduced = _reduced() if reduced is None else reduced
 
     def sample(self, reading, now):
-        active, new, _ = reading
+        active, new, late = reading
         state = {}
+        continuous = self._last is not None and 0 <= now - self._last <= 1.5
         for edge in active:
             key = edge.a, edge.b
             angle = {"jobs": math.pi, "runtime": -math.pi / 2, "atom": 0}.get(
                 edge.a, 1.65 if edge.b == JOURNAL else -1.65
             )
-            if edge.b in work.graph.SLOTS:
-                x, y, _ = work.graph.SLOTS[edge.b]
-                angle = math.atan2(y, x)
+            slot = work.graph.SLOTS.get(edge.b) or work.graph.SLOTS.get(edge.a)
+            if slot:
+                angle = math.atan2(slot[1], slot[0])
             last = self._state.get(key)
-            stamp = last[1] if last and last[0] == edge.detail else now if last else None
+            stamp = None
+            if continuous and not self._reduced:
+                if last:
+                    stamp = last[1] if last[0] == edge.detail else now
+                elif not (late or self._late):
+                    stamp = now
             state[key] = (edge.detail, stamp, angle)
+        self._last, self._late = now, late
         self._state = state
+        self._angles = {key: value for key, value in self._angles.items() if key in state}
         marks = [
-            (angle, SEA, 0 if stamp is None else max(0, 1 - (now - stamp) / 0.48)) for _, stamp, angle in state.values()
+            (
+                self._angles.get(key, angle),
+                SEA,
+                0 if stamp is None else max(0, 1 - (now - stamp) / _TRAVEL),
+            )
+            for key, (_, stamp, angle) in state.items()
         ]
-        if new and now - new[0].since < 0.65:
-            marks.append((math.pi, AMBER, 1 - (now - new[0].since) / 0.65))
+        # Structural additions have no established direction. Preserve their amber marks.
+        if new and 0 <= now - new[0].since < 0.65:
+            marks.append(
+                (
+                    math.pi,
+                    AMBER,
+                    0 if self._reduced else 1 - (now - new[0].since) / 0.65,
+                )
+            )
         return marks
 
-    def draw(self, c, w, h, reading, now):
-        for angle, color, energy in self.sample(reading, now):
-            c.save()
-            c.translate(w / 2, h / 2)
-            c.rotate(angle)
-            c.set_line_width(1.8 + energy)
-            c.set_source_rgba(*color, 0.85)
-            c.arc(0, 0, 34 + 4 * energy, -0.23 - 0.12 * energy, 0.23 + 0.12 * energy)
-            c.stroke()
+    def moving(self, now):
+        return any(stamp is not None and 0 <= now - stamp < _TRAVEL for _, stamp, _ in self._state.values())
+
+    def project(self, c, w, h, frame, shift, point, reading, now):
+        self._viewport = None
+        if not self.moving(now):
+            return
+        core = point(frame, "francis", shift, w, h)
+        c.save()
+        try:
+            c.rectangle(0, 120, w, max(0, h - 195))
+            c.clip()
+            for edge in reading[0]:
+                key = edge.a, edge.b
+                stamp = self._state[key][1]
+                if stamp is None or not 0 <= now - stamp < _TRAVEL:
+                    continue
+                a = point(frame, edge.a, shift, w, h)
+                b = point(frame, edge.b, shift, w, h)
+                if not a or not b or math.dist(a, b) < 2:
+                    continue
+                self._viewport = w, h
+                t = (now - stamp) / _TRAVEL
+                if core:
+                    angle = math.atan2(b[1] - core[1], b[0] - core[0])
+                    self._angles[key] = angle
+                    _rim(c, core, angle, SEA, 1 - t)
+                # Stop painting immediately when the source withdraws the edge.
+                pos = _position(a, b, edge.kind, t)
+                if core is None or math.dist(pos, core) > 37:
+                    _glint(c, pos, SEA, min(1, 8 * (1 - t)))
+        finally:
             c.restore()
+
+    def watch(self, window=None):
+        """Only wake a paused map while there is a visible path in transition."""
+        if self._timer or self._viewport is None or threading.current_thread() is not threading.main_thread():
+            return
+        glib = sys.modules.get("gi.repository.GLib")
+        if not glib:
+            return
+        w, h = self._viewport
+
+        def visible(win):
+            return win.get_mapped() and (
+                win.get_allocated_width(),
+                win.get_allocated_height(),
+            ) == (w, h)
+
+        if window is None:
+            gtk = sys.modules.get("gi.repository.Gtk")
+            if gtk:
+                window = next(
+                    (
+                        win
+                        for win in gtk.Window.list_toplevels()
+                        if win.get_title() == "Francis Orb — Linux Overlay" and visible(win)
+                    ),
+                    None,
+                )
+        if window is None or not visible(window):
+            return
+        clock, target = weakref.ref(self), weakref.ref(window)
+
+        def tick():
+            motion = clock()
+            win = target()
+            if not motion:
+                return False
+            motion._timer = False
+            if win is None or motion._viewport != (w, h) or not visible(win):
+                return False
+            # Include one final paint to clear the last frame at rest.
+            win.queue_draw_area(0, 120, w, max(1, h - 195))
+            motion._timer = motion.moving(time.monotonic())
+            return motion._timer
+
+        self._timer = bool(glib.timeout_add(33, tick))
+
+    def draw(self, c, w, h, reading, now):
+        self._viewport = None
+        for angle, color, energy in self.sample(reading, now):
+            _rim(c, (w / 2, h / 2), angle, color, energy)

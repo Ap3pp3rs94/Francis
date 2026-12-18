@@ -3,7 +3,6 @@
 from datetime import date, datetime
 import hashlib
 import os
-import re
 import sqlite3
 import tempfile
 import time
@@ -13,15 +12,13 @@ import francis_atom_check as atom
 import francis_goal_work as goals
 import francis_inquiry as inquiry
 import francis_judgment as judgment
+from francis_journal_sources import _NOTICE, intent, priority
 import francis_life_state as state
 import francis_predictions as forecasts
 import francis_work_snapshot as desk
 from francis_warm import STOP
 
 _ERRORS = (*state._ERRORS, RuntimeError, sqlite3.Error)
-_NOTICE = re.compile(
-    r"The public notice listed (signup|subscription checkout|download) as closed on (\d{4}-\d\d-\d\d)\."
-)
 _PUBLIC_GAP = 86400
 _FIELDS = {"signup": "signup", "subscription checkout": "checkout", "download": "download"}
 
@@ -31,17 +28,36 @@ def _note(data, source):
     return next((note for note in reversed(data["history"]) if note["source"] == key), None)
 
 
+def _already_checked(data, row, rows):
+    # A new review of the same dated notice alone isn't new access evidence.
+    notice = _NOTICE.search(row["fact"])
+    for old in rows:
+        if old == row or old["outcome"] != row["outcome"]:
+            continue
+        previous = _NOTICE.search(old["fact"])
+        if previous and previous.groups() == notice.groups() and priority(old) == priority(row):
+            note = _note(data, old)
+            result = note and note.get("work")
+            if result and result["artifact"].startswith("atom-access-") and state.work_file(result):
+                return True
+    return False
+
+
 def pending(data):
     """Only a retained review can lead to work. Never parse generated text as instructions."""
     if not data or not data["work_enabled"] or data["paused_at"] or STOP.exists():
         return None
-    for row in state._distinct(state.sources.read()):
+    rows = state.sources.read()
+    for row in sorted(state._distinct(rows), key=priority):
         note = _note(data, row)
         if not note or "work" in note or row["kind"] == "reply":
             continue
         if row["kind"] == "goal" and not goals.worksheet(row):
             continue
-        if _NOTICE.search(row["fact"]) and data["last_public"] and time.time() - data["last_public"] < _PUBLIC_GAP:
+        if _NOTICE.search(row["fact"]) and (
+            (data["last_public"] and time.time() - data["last_public"] < _PUBLIC_GAP)
+            or _already_checked(data, row, rows)
+        ):
             continue
         return row
     return None
@@ -156,6 +172,7 @@ def _local(row):
     root = judgment.business.ROOT
     finding = next((f for f in inquiry.collect(root, today=today) if f.key == event["key"]), None)
     lines = ["## Local evidence", ""]
+    next_step = "Revisit the decision when independent evidence arrives."
     if event["scorecard"] == "pending":
         result, why = forecasts.evaluate(root, event["prediction"], today=today)
         observed = "Local forecast comparison · " + result + "."
@@ -166,6 +183,20 @@ def _local(row):
             "inconclusive": "No conclusive comparison is available.",
         }[result]
         lines += [why, ""]
+        if result == "missed":
+            next_step = "Compare the original assumptions with the follow-up before reusing the forecast."
+    elif event["scorecard"] and row["outcome"].startswith(state.sources._FORECAST[event["scorecard"]]):
+        # A settled forecast is one historical observation, never a second sample.
+        score = event["scorecard"]
+        observed = "The retained forecast was marked " + score + "."
+        verdict = {
+            "confirmed": "The recorded follow-up supported the forecast. Repeatability remains open.",
+            "missed": "The recorded follow-up contradicted the forecast. The cause remains open.",
+            "inconclusive": "The recorded comparison left the forecast unresolved.",
+        }[score]
+        if score == "missed":
+            next_step = "Compare the original assumptions with the follow-up before reusing the forecast."
+        lines += ["This reads an existing outcome. It adds no independent sample.", ""]
     elif finding:
         observed = "The current local records still identify the same subject."
         verdict = "The subject still warrants review. The proposed test has no new verified result."
@@ -190,7 +221,9 @@ def _local(row):
         ]
     else:
         lines += ["Review the latest records before carrying the previous priority forward."]
-    return observed, verdict, "Revisit the decision when independent evidence arrives.", lines
+    if event.get("result") == "refuted" and state.sources._REPORT["refuted"] in row["outcome"]:
+        next_step = "Set aside the proposal you reported as refuted. Test a competing explanation on a separate sample."
+    return observed, verdict, next_step, lines
 
 
 def _save(work, kind, raw):
@@ -281,6 +314,10 @@ def run(row):
             row["fact"],
             row["outcome"],
             "",
+            "## Why this check",
+            "",
+            intent(row),
+            "",
             "## Before the check",
             "",
             expected,
@@ -309,6 +346,12 @@ def run(row):
         with state.edit() as data:
             note = _guard(data, ticket, row)
             saved = note["work"] = _save(note["work"], kind, "\n".join(report).encode())
+            # Priority can finish an older check last. Keep saved work in completion
+            # order for announcements and recall without changing its review time.
+            history = data["history"]
+            index = history.index(note)
+            if any(n.get("work", {}).get("status") == "saved" for n in history[index + 1 :]):
+                history.append(history.pop(index))
             copying = (state.ROOT / "archive.json").is_file()
             if copying:
                 ticket = data["turn"] = dict(ticket, phase="archiving")

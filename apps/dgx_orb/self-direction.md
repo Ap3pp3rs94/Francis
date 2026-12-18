@@ -13,6 +13,10 @@ Start in Reply with **“What are you trying to accomplish?”** Francis can cho
 
 ## Live activity on the map
 
+Select a practice topic under **Life journal** to see the reason, the methods compared on fresh examples and the decision for each model. A dotted connection shows a topic without an adopted result. A solid connection can mark an earlier adoption, current work or your selection. A live link to **Nightly practice** or **Local inference** requires matching activity from the worker. A light travels once when a step changes and settles while it runs. The compact Orb follows the same transitions.
+
+Francis shows a possible lesson before he commits to one. He also shows the purpose of a review and its next candidate when the evidence is available. Refuted proposals, missed forecasts and conflicting access reports take priority over routine checks. A candidate can change or disappear as its evidence changes.
+
 The map names the current capability in the activity strip. A mint ring and line mark the running node when it is in view. **Live activity → All** lists simultaneous calls and work phases. Open **Capabilities** to highlight the groups in blue. Select a blue ring to browse that group in Find. Toggle the button again to remove the blue highlights. The camera, selection and live updates stay on the main graph.
 
 Local actions such as **Local inference**, **Inspect browser** and **Nightly practice** have their own nodes. The map uses short-lived call IDs and specific live worker phases. A registered capability needs an exact matching call signal. A listing, an earlier success or a generic tool phase cannot light it. Calls shorter than a refresh may pass between readings. Markers carry no arguments, answers or conversation text.
@@ -95,9 +99,13 @@ The automatic preload predictor keeps up to 64 local timing samples and hashed t
 
 ### Nightly practice
 
+Reply and the map read the same private practice results. You can acknowledge a morning report, ask “What did you miss?”, switch models, then ask “Did it help?” Short follow-ups use a recent verified exchange. For a broader question, Francis can give the local model the relevant comparison. He checks the practice record again instead of treating a pasted report as proof.
+
+If his latest reply denies a lesson he can verify, the journal watcher can send one private correction. It needs a matching report from today in the last 15 messages, an uninterrupted conversation and permission to speak. An unrelated new turn cancels that correction. The original exchange stays intact. Clearing practice records removes this source of recall. Messages already delivered remain in Reply.
+
 After midnight, Francis chooses one skill from the previous calendar day in Spark local time. He looks for corrections, focused retries and specific uncertainty in ordinary Auto conversations. He also checks dated reviews for missed forecasts. These are clues about where practice could help. A change of plan alone does not prove an error.
 
-The five skills cover corrections, multiple requirements, calculations and units, separating evidence from assumptions, and matching names or versions to the right subject. Francis gives explicit feedback the most weight, followed by a missed forecast, a retry and uncertainty. Repeated clues add up. Without a clear signal he can recheck a missed exercise from the last morning once, then choose a skill he has checked least recently. The report explains the choice.
+The five skills cover corrections, multiple requirements, calculations and units, separating evidence from assumptions, and matching names or versions to the right subject. Francis can recheck a simple integer calculation or validate a response to a request for JSON only. A confirmed mismatch has the most weight, followed by explicit feedback, a missed forecast, a retry and uncertainty. Repeated clues add up. Past difficulties break ties between equally weighted topics. Without a clear signal he can recheck a missed exercise from the last morning once, then choose a skill he has checked least recently. The report explains the choice.
 
 For each qualifying turn Francis retains the local date, a hash of a random message identifier and two category labels. He checks for a completed, retained Reply pair before using a signal. At most 256 recent signals and 31 daily results are kept in the private journal. Rolling over removes processed signals. Each model keeps separate evidence for its best verified method on each skill. No transcript or generated advice goes into this record.
 

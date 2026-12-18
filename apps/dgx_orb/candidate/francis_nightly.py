@@ -1,6 +1,7 @@
 """Choose a nightly lesson from verified signals. No conversation or model prose is stored here."""
 
 from collections import Counter, namedtuple
+from contextlib import closing
 from datetime import date, timedelta
 import os
 import re
@@ -26,8 +27,13 @@ _TOPICS = {
     "evidence": "separating confirmed facts from assumptions",
     "reference": "keeping similar names, versions and dates separate",
 }
-_WEIGHT = {"feedback": 5, "retry": 2, "uncertain": 1, "forecast": 4}
+_WEIGHT = {"feedback": 5, "retry": 2, "uncertain": 1, "forecast": 4, "mismatch": 6}
+_MISMATCH = {
+    "numbers": "I recalculated a retained answer and found an arithmetic error.",
+    "constraints": "I tried to parse a retained JSON-only answer and found invalid JSON.",
+}
 _REASONS = {
+    "mismatch": "A retained answer failed a direct check against the request.",
     "feedback": "I noticed a correction in Reply.",
     "retry": "A question needed another attempt in Reply.",
     "uncertain": "I expressed uncertainty in Reply.",
@@ -72,6 +78,7 @@ def _validate(book):
             or token in seen
             or topic not in _TOPICS
             or reason not in signals.REASONS
+            or (reason == "mismatch" and topic not in _MISMATCH)
         ):
             raise ValueError
         seen.add(token)
@@ -83,6 +90,7 @@ def _validate(book):
             or run["day"] <= previous
             or run["topic"] not in _TOPICS
             or run["reason"] not in _REASONS
+            or (run["reason"] == "mismatch" and run["topic"] not in _MISMATCH)
             or type(run["count"]) is not int
             or not 0 <= run["count"] <= 400
             or set(run["prior"]) != set(practice.ENGINES)
@@ -197,13 +205,45 @@ def _method(book, engine, topic):
     return practice.adopted(proof["scores"], proof["prior"]) if proof else ""
 
 
-def _choose(book, day):
+def _retained(candidates):
+    """Re-run literal checks against the settled answer, including after edits or deletion."""
+    before = routes.sources._snapshot(routes.CHAT)
+    rows = routes._verified(candidates, limit=5000)
+    if not any(e.reason == "mismatch" for _, e in rows):
+        return [(e.topic, e.reason) for _, e in rows]
+    result = []
+    with closing(sqlite3.connect(routes.CHAT.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=0)) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("PRAGMA trusted_schema=OFF")
+        if routes.sources._snapshot(routes.CHAT) != before:
+            raise ValueError
+        for num, event in rows:
+            if event.reason == "mismatch":
+                bodies = db.execute(
+                    "SELECT body FROM message WHERE id IN (?, ?) AND length(CAST(body AS BLOB)) <= 16000 ORDER BY id",
+                    (num, num + 1),
+                ).fetchall()
+                if len(bodies) != 2 or signals.mismatch(bodies[0][0], bodies[1][0]) != event.topic:
+                    continue
+            result.append((event.topic, event.reason))
+    if routes.sources._snapshot(routes.CHAT) != before:
+        raise ValueError
+    return result
+
+
+def _prior_days(book, day):
+    # Each fixed lesson reflects the preceding day. Rechecks and rotation carry no new observations.
+    first = max(book["first"], (date.fromisoformat(day) - timedelta(days=5)).isoformat())
+    return Counter(r["topic"] for r in book["history"] if first <= r["day"] <= day and r["count"] > 0)
+
+
+def _choose(book, day, *, observed_only=False):
     candidates = [_Event(*r) for r in book["events"] if r[0] == day]
     evidence = []
     limited = False
     if candidates:
         try:
-            evidence = [(e.topic, e.reason) for _, e in routes._verified(candidates, limit=5000)]
+            evidence = _retained(candidates)
         except _ERRORS:
             limited = True
     try:
@@ -214,8 +254,12 @@ def _choose(book, day):
         weights = Counter()
         for topic, reason in evidence:
             weights[topic] += _WEIGHT[reason]
-        topic, reason = max(reversed(evidence), key=lambda pair: (weights[pair[0]], _WEIGHT[pair[1]]))
+        # Favor repeated trouble over a one-off of equal weight, without reviving old events.
+        days = _prior_days(book, day)
+        topic, reason = max(reversed(evidence), key=lambda pair: (weights[pair[0]], days[pair[0]], _WEIGHT[pair[1]]))
         return topic, reason, sum(t == topic for t, _ in evidence), limited
+    if observed_only:
+        return "", "", 0, limited
     # Only retry an unresolved test once in the absence of new real-world signals.
     last = book["history"][-1] if book["history"] else None
     if not last:
@@ -274,6 +318,67 @@ def _gain(run, engine):
     return practice.adopted(run["scores"][engine], run["prior"][engine])
 
 
+def _reason(topic, basis):
+    if basis == "mismatch":
+        return _MISMATCH[topic]
+    return _REASONS.get(basis, "I ran the initial correction trial." if basis == "trial" else "")
+
+
+def _result(run):
+    results = tuple(
+        (engine, scores["check"].count("1"), scores["transfer"].count("1"), bool(_gain(run, engine)))
+        for engine, scores in run["scores"].items()
+        if "transfer" in scores
+    )
+    return dict(
+        day=run["day"],
+        topic=run["topic"],
+        label=_TOPICS[run["topic"]],
+        basis=run["reason"],
+        reason=_reason(run["topic"], run["reason"]),
+        count=run["count"],
+        limited=run["limited"],
+        posted=run["posted"],
+        scores=results,
+    )
+
+
+def progress(today=None):
+    """Describe a possible lesson and actual test results. Reading never schedules a run."""
+    try:
+        book = read()
+        if not book or not book["enabled"] or not _permitted():
+            return None
+        day = (today or date.today()).isoformat()
+        topic, basis, count, limited = _choose(book, day, observed_only=True)
+        history = tuple(_result(r) for r in reversed(book["history"]) if r["day"] <= day)
+        if not history and (trial := practice.read()) and trial["day"] <= day:
+            history = (
+                _result(
+                    dict(
+                        trial,
+                        topic="correction",
+                        reason="trial",
+                        count=0,
+                        limited=False,
+                        prior={k: "" for k in practice.ENGINES},
+                    )
+                ),
+            )
+        return dict(
+            topic=topic,
+            label=_TOPICS.get(topic, ""),
+            basis=basis,
+            reason=_reason(topic, basis),
+            count=count,
+            days=1 + _prior_days(book, day)[topic] if topic else 0,
+            limited=limited,
+            history=history,
+        )
+    except _ERRORS:
+        return None
+
+
 def save_run(run):
     """Called under the practice lock after rechecking the original snapshot."""
     book = read()
@@ -307,12 +412,14 @@ def _example(run):
         if "0" in bits:
             case = cases[bits.index("0") // 2]
             return f"I missed a detail with {engine.title()} on this practice example. {case.example}"
+    if not all("base" in scores for scores in run["scores"].values()):
+        return "I have no recorded miss in the completed first rounds. " + cases[0].example
     return "I got every detail right in the first round, including this one. " + cases[0].example
 
 
 def report(run):
     topic = run["topic"]
-    reason = _REASONS[run["reason"]]
+    reason = _reason(topic, run["reason"])
     if run["limited"]:
         reason = "Some of yesterday’s records were unavailable. " + reason
     if run["count"] > 1:

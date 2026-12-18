@@ -58,6 +58,8 @@ Keep the key, configuration and private `recovery` records separate from the dri
 
 ### Nightly practice
 
+[Reply and Life journal](self-direction.md#nightly-practice) share the results of local practice. Install the candidate and map support files together. Restart the idle journal watcher after an upgrade. The watcher shares a short-lived summary of lesson categories, counts, scores, decisions and the next review identifier with the same user's local map. The map reads it in the background and discards stale data. Chat text and private brief contents stay out of that channel.
+
 On a configured Spark with an active journal, private work and chat context, install the user timer from this folder.
 
 ```sh

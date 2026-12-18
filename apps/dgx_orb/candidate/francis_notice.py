@@ -5,9 +5,12 @@ import time
 
 import francis_activity as activity
 import francis_companion as companion
+import francis_growth as growth
 import orb_bubble_motion as motion
 
 _REQUEST = re.compile(
+    r"(?P<why>what are you doing and why|what are you working on and why|why did you (?:pick|choose) that|"
+    r"what are you checking next|what is your standing aim|what's your standing aim)|"
     r"(?:(?P<notice>what do you notice(?: here)?|what are we focused on)"
     r"|(?P<light>why is (?:this|that)(?: (?:point|node|lane))? (?:lit up|glowing|highlighted)"
     r"|why are you (?:lit up|glowing)|what does this light mean)"
@@ -69,6 +72,7 @@ _BUSINESS = {
     "venture": "Use /venture to review the draft queue.",
 }
 _SELECTIONS = {
+    **{"lesson." + topic: "Practice · " + title for topic, title in growth.TITLES.items()},
     "life": "Life journal. Use /journal for the records behind my review",
     "activity": "Live activity",
     "reply": "Reply",
@@ -196,6 +200,31 @@ def _step(lane, row):
 
 
 def answer(request, path):
+    if request == "why":
+        pieces = [growth.PURPOSE]
+        view = growth.state.view(fresh=True)
+        outlook = growth.read()
+        if view:
+            for row in view["entries"]:
+                if row.get("active") and row.get("intent"):
+                    return (
+                        "I’m reviewing this evidence. "
+                        + row["fact"]
+                        + " My aim is to "
+                        + row["intent"][0].lower()
+                        + row["intent"][1:]
+                    )
+            for row in view["entries"]:
+                if outlook.target and row.get("source") == outlook.target and row.get("intent"):
+                    return row["fact"] + " My next candidate is to " + row["intent"][0].lower() + row["intent"][1:]
+        if outlook.topic:
+            return (
+                growth.REASONS[outlook.basis]
+                + " I’m considering a test on "
+                + growth.TITLES[outlook.topic].lower()
+                + " tonight."
+            )
+        return pieces[0] + " I don’t have another verified review to name right now."
     if request == "signal":
         live = _live()
         meaning = "The flashes mark changes in my work. I can’t see individual model neurons."
@@ -203,6 +232,13 @@ def answer(request, path):
             return meaning + " I don’t see another active lane right now."
         return meaning + " " + _step(*next(iter(live.items())))
     key = _selection(path)
+    if isinstance(key, str) and key.startswith("lesson."):
+        topic = key.split(".", 1)[1]
+        outlook = growth.read()
+        if topic in outlook.topics:
+            detail = " ".join(list(outlook.describe(topic))[:6])
+            return f"You selected my practice on {growth.TITLES[topic].lower()}. {detail}"
+        return "You selected a practice topic. The underlying result is unavailable right now."
     if brief := _brief(key):
         return brief
     if key in _POINTS:

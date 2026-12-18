@@ -12,6 +12,7 @@ LIMIT = 262144  # FieldReloader's source limit, in bytes
 SUPPORT = (
     HERE.parent / "candidate" / "francis_activity.py",
     HERE.parent / "candidate" / "francis_capabilities.py",
+    HERE.parent / "candidate" / "francis_growth.py",
     HERE.parent / "candidate" / "francis_focus.py",
     HERE.parent / "candidate" / "francis_chat_state.py",
     HERE.parent / "candidate" / "francis_direction.py",
@@ -29,8 +30,19 @@ SUPPORT = (
     HERE / "francis_synapses.py",
     HERE / "francis_overview.py",
     HERE / "francis_life_view.py",
+    HERE / "francis_lesson_view.py",
     HERE / "francis_capability_view.py",
 )
+
+# Keep the existing focus listener and GTK window when upgrading the live capability overlay.
+GROWTH_RELOAD = """if hasattr(life_map, "capview") and not hasattr(life_map, "lessons"):
+    from importlib import reload as _refresh_module
+    _refresh_module(life_map.state.sources)
+    _refresh_module(life_map.state)
+    _refresh_module(life_map.overview)
+    _refresh_module(life_map.capview)
+    _refresh_module(life_map)
+"""
 
 # Each anchor must be an entire, direct statement in its original scope.
 HOOKS = (
@@ -39,7 +51,8 @@ HOOKS = (
         "import map_signals",
         "",
         "import francis_work_map as map_activity\nimport francis_life_view as life_map\n"
-        "_feed = life_map.Feed()\nactivity_rect = map_activity.activity_rect\n"
+        + GROWTH_RELOAD
+        + "_feed = life_map.Feed()\nactivity_rect = map_activity.activity_rect\n"
         "def activity_target(w,h,detail,x,y):\n    return map_activity.target(inspector_rect(w,h),detail,x,y)\n"
         "def enable_live_overlay():\n    _feed.enable()\n"
         "def live_activity(c,w,h,frame,shift,selected):\n    _feed.present(c,w,h,frame,shift,selected,console,Node)",

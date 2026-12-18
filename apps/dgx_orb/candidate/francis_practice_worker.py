@@ -178,7 +178,11 @@ def _batch(engine, step, *, recurring=False):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     try:
         activity.emit("model", "preparing", engine=engine)
-        with capabilities.running("local.nightly"), pm.PrivateModel(engine, deadline) as model:
+        with (
+            capabilities.running("local.nightly"),
+            capabilities.running("lesson.study." + data.get("topic", "correction")),
+            pm.PrivateModel(engine, deadline) as model,
+        ):
             activity.emit("model", _PHASE[step], engine=engine)
             model.reuse_prefix = True
             bits = _test(model, engine, step, data["scores"][engine], deadline, data)

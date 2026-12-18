@@ -130,6 +130,32 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-18 13:57Z - Practice in Reply and live lesson connections
+
+Roadmap area:
+P1_INTERFACE, P8_MEMORY and P9_OBSERVABILITY on the DGX Orb
+
+[Reply](../../apps/dgx_orb/self-direction.md#nightly-practice) checks private
+practice results for acknowledgements, model changes and follow-up questions.
+The watcher can correct a contradicted denial once in the local conversation.
+The map links lesson results to live practice and inference. Phase changes
+carry through to the compact Orb. Reviews prioritize contrary evidence.
+Direct checks on retained answers can inform the next lesson.
+
+Both the public and customized modules passed 603 checks across 69 suites
+and four scenario dry runs. A disposable Reply conversation exercised a model
+switch and two follow-ups. A separate local inference used a verified practice
+summary. The running Orb loaded the new renderer without closing Reply.
+Installed controls and gestures passed checks at six screen sizes.
+
+Remaining truthful gap:
+
+Short references require a recent verified exchange. Generated answers can
+still misinterpret a result. Practice can change an Auto instruction only
+after a successful comparison. The checks do not establish a change in
+model weights or a general improvement in ability. Calls shorter than a
+map refresh may escape display.
+
 ### 2026-12-18 13:35Z - Live capabilities on the main Orb map
 
 Roadmap area:

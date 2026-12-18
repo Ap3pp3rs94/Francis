@@ -124,7 +124,7 @@ def active(registry, keys, rows, current):
     for key in keys:
         if key in calls.LOCAL:
             add(key, "model" if key == "local.nightly" else None if key == "local.post_report" else "reply")
-        elif not key.startswith("local."):
+        elif not key.startswith(("local.", "lesson.")):
             add(key)
     for lane, row in rows.items():
         if pair := _PHASES.get((lane, row["phase"])):

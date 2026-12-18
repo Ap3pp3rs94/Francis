@@ -52,6 +52,8 @@ def sample(phase, *entries):
 
 class LifeView(unittest.TestCase):
     def setUp(self):
+        # The journal tests count moon rings. Test traveling light separately in test_growth_motion.
+        self.enterContext(patch.object(life.overview, "_glint"))
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.reader = self.enterContext(patch.object(life.state, "view", return_value=None))
         self.delivery = self.enterContext(patch.object(life.delivery, "read", return_value=None))
@@ -89,6 +91,39 @@ class LifeView(unittest.TestCase):
         ui = Mock()
         self.feed.paint(Mock(), 1680, 1050, ui)
         return [call.args[3] for call in ui.label.call_args_list]
+
+    def test_lesson_branch_and_inspector_require_current_results(self):
+        row = life.growth.Lesson("2026-01-01", "reference", "retry", (("bolt", 7, 8, False),), True)
+        outlook = life.growth.Outlook(history=(row,))
+        renderer_node = namedtuple("RendererNode", "key parent title detail kind stamp source", defaults=(0, None))
+        self.reader.return_value = sample("waiting")
+        with patch.object(life.growth, "read", return_value=outlook):
+            nodes = self.feed.nodes(renderer_node)
+        key = "francis-lesson-reference"
+        (node,) = [n for n in nodes if n.key == key]
+        self.assertTrue(life.member(node))
+        self.assertFalse(life.member(node._replace(parent="francis")))
+        self.assertFalse(life.member(node._replace(source="arbitrary")))
+        self.assertFalse(life.member(node._replace(key="francis-lesson-fake")))
+        lines, active = self.feed._life_content(key)
+        self.assertFalse(active)
+        self.assertIn("7/12 to 8/12", str(lines))
+        self.assertIn("Test incomplete", str(lines))
+        self.assertIn("unavailable", str(lines))
+        with patch.object(life.growth, "read", return_value=life.growth.Outlook()):
+            nodes = self.feed.nodes(renderer_node)
+        self.assertNotIn(key, [n.key for n in nodes])
+        self.assertNotIn("7/12", str(self.feed._life_content(key)))
+
+    def test_only_paired_live_calls_light_the_related_lesson(self):
+        plan = life.growth.Outlook("", "reference", "retry", 1, 1)
+        for marker, call in (("study", "nightly"), ("apply", "inference")):
+            a, b = "lesson." + marker + ".reference", "local." + call
+            for keys in ({a}, {b}, {a + "x", b}, {a, "local.other"}):
+                self.assertFalse(life.lessons.active(plan, keys))
+            (edge,) = life.lessons.active(plan, {a, b})
+            self.assertEqual({edge.a, edge.b}, {"francis-lesson-reference", "cap-@local." + call})
+            self.assertFalse(life.lessons.active(life.growth.Outlook(), {a, b}))
 
     def test_verified_revisions_are_quiet_and_visible_without_a_journal(self):
         self.rollout()
@@ -322,7 +357,7 @@ class LifeView(unittest.TestCase):
         focus = life.synapses.francis_focus
         with patch.object(focus, "TOPICS", frozenset({"map"})), patch.object(life.synapses.Feed, "enable"):
             self.feed.enable()
-            self.assertEqual(focus.TOPICS, {"life", "map"})
+            self.assertEqual(focus.TOPICS, {"life", "map", *("lesson." + t for t in life.growth.TITLES)})
         self.show()
         self.assertEqual(self.feed.focus, (REV, "life"))
         self.show(life.work.KEY)

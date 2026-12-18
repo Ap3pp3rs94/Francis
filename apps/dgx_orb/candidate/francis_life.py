@@ -37,6 +37,7 @@ _HELP = (
 )
 _ROLE = (
     "You are Francis, a local AI assistant in an Orb. Stay strictly within the supplied record. "
+    "Help the owner make verified progress toward their aims. Prefer a useful check that could change a decision. "
     "This is an evidence review, never a roleplay. Use ordinary English. No invented people, events, "
     "causes, quantities, action claims, feelings or assumptions of success. No numbers, names, markup or tools. "
     "Use one short sentence per value, at most 160 characters. Return JSON only."
@@ -166,6 +167,10 @@ def _finding(row, result, source):
         match = re.fullmatch(r"Local forecast comparison · (confirmed|missed|pending|inconclusive)\.", observed)
         if match:
             finding = "An earlier forecast comparison was " + match[1] + "."
+        elif (
+            settled := re.fullmatch(r"The retained forecast was marked (confirmed|missed|inconclusive)\.", observed)
+        ) and row["outcome"].startswith(state.sources._FORECAST[settled[1]]):
+            finding = "The recorded forecast was " + settled[1] + ". This was a review of the same sample."
         elif observed == "The current local records still identify the same subject.":
             finding = "A prior check still found the subject on the shortlist. The underlying test was unresolved."
         elif observed == "The earlier subject was absent from the current shortlist.":
@@ -235,9 +240,19 @@ def _update(row, item):
         if item["observed"].startswith("The homepage still lists"):
             return f"I checked ATOM’s homepage. It still lists {topic} as closed. I couldn’t confirm why. I saved a private access brief."
         return f"I checked ATOM’s homepage. It didn’t confirm the earlier {topic} closure. Actual access is still unverified."
+    subject = next((s for s in state.sources._TOPICS.values() if s in row["fact"]), "a private review")
+    if state.sources._REPORT["refuted"] in row["outcome"]:
+        return (
+            f"I revisited {subject} because you reported that the test refuted the proposal. "
+            "I saved a private brief. I’d test a competing explanation before trying the same approach again."
+        )
     if "pending" in finding or "inconclusive" in finding:
         return ""
-    subject = next((s for s in state.sources._TOPICS.values() if s in row["fact"]), "a private review")
+    if "missed" in finding:
+        return (
+            f"I revisited {subject}. The forecast missed. I saved a private brief. "
+            "I’d check which original assumption changed before relying on it again."
+        )
     return "I checked " + subject + ". " + finding
 
 
@@ -296,7 +311,7 @@ def _same(left, right):
 
 
 def _perform(ticket, mode, deadline, source):
-    evidence = dict(verified_completed_work=source["fact"])
+    evidence = dict(verified_completed_work=source["fact"], purpose=work.intent(source))
     if source["outcome"]:
         evidence["subsequent_outcome"] = source["outcome"]
     if "The public notice listed" in source["fact"]:
@@ -364,22 +379,28 @@ def step():
     ticket = None
     try:
         data = state.read()
-        if _ready(data) and (row := work.pending(data)):
+        if not _ready(data):
+            return False
+        row = work.pending(data)
+        source = min(state.candidates(data), key=work.priority, default=None)
+        if row and (source is None or work.priority(row) <= work.priority(source)):
             return work.run(row)
         mode = models.read("mode")
         key = "qwen" if mode == "auto" else mode
         if key not in pm.MIN_MIB or pm._available() < pm.MIN_MIB[key] + 12288:
-            return False
+            return work.run(row) if row else False
         with state.edit() as data:
-            if not _ready(data):
+            if not _ready(data) or not source or source != min(state.candidates(data), key=work.priority, default=None):
                 raise ValueError
             pid = os.getpid()
             ticket = data["turn"] = dict(
-                pid=pid, start=state._started(pid), at=time.time(), phase="preparing", engine=key
+                pid=pid,
+                start=state._started(pid),
+                at=time.time(),
+                phase="preparing",
+                engine=key,
+                source=state.version(source),
             )
-            source = next(iter(state.candidates(data)), None)
-            if source is None:
-                raise ValueError
         deadline = time.monotonic() + 110
         _perform(ticket, mode, deadline, source)
         ticket = None
@@ -406,8 +427,15 @@ def is_command(text):
     )
 
 
-def private_turn(text):
-    return is_command(text) or bool(isinstance(text, str) and re.search(r"\byour simulated (?:life|day)\b", text, re.I))
+def private_turn(text, answer=None):
+    import francis_learning_reply as learning
+
+    return (
+        is_command(text)
+        or learning.direct(text)
+        or learning.followup(text, answer)
+        or bool(isinstance(text, str) and re.search(r"\byour simulated (?:life|day)\b", text, re.I))
+    )
 
 
 def _entry(row):
@@ -415,7 +443,14 @@ def _entry(row):
     if row["outcome"]:
         parts.append(row["outcome"])
     if row["possibility"]:
-        parts.extend((f"What if · {row['reviewed']}", row["possibility"], f"Proposed check · {row['check']}"))
+        parts.extend(
+            (
+                f"Why · {work.intent(row)}",
+                f"What if · {row['reviewed']}",
+                row["possibility"],
+                f"Proposed check · {row['check']}",
+            )
+        )
     if item := row.get("work"):
         parts.extend((f"Work · {item['when']} · {item['status']}", item["plan"], "Expected · " + item["expected"]))
         for key, label in (("observed", "Observed"), ("verdict", "Finding"), ("next", "Next step")):

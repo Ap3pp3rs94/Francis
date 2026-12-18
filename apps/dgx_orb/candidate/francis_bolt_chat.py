@@ -24,6 +24,8 @@ import francis_public_web as public_web  # noqa: E402
 import francis_models as models  # noqa: E402
 import francis_notice as map_notice  # noqa: E402
 import francis_life as life  # noqa: E402
+import francis_growth as growth  # noqa: E402
+import francis_learning_reply as learning  # noqa: E402
 import francis_routes as routes  # noqa: E402
 import francis_continuity as continuity  # noqa: E402
 import francis_direction as direction  # noqa: E402
@@ -390,7 +392,12 @@ def context(rows):
     }
     pairs = []
     for r in rows:
-        if r["author"] == "Francis" and r["reply_to"] in users and r["status"] == "ready":
+        if (
+            r["author"] == "Francis"
+            and r["reply_to"] in users
+            and r["status"] == "ready"
+            and not learning.followup(users[r["reply_to"]], r["body"])
+        ):
             pairs.append((users[r["reply_to"]], r["body"]))
     result = []
     for pair in reversed(pairs[-5:]):
@@ -422,7 +429,19 @@ def _arguments(raw):
     return value
 
 
-def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversation=True, synthetic=False):
+def _prompt(
+    text,
+    extra,
+    tools,
+    history,
+    choice=None,
+    managed=True,
+    *,
+    conversation=True,
+    synthetic=False,
+    applied=None,
+    input_id=None,
+):
     body = companion.bubble_body(text)
     _ok(body and text.startswith(companion.BUBBLE))
     choice = choice or models.Choice("bolt", False)
@@ -440,6 +459,8 @@ def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversat
         continuity.IDENTITY
         + "\n"
         + direction.GUIDANCE
+        + "\n"
+        + growth.PURPOSE
         + "\nYour own history is your recorded work as the Orb. Never invent a biography, activity, feelings, "
         "statistics or elapsed time. The journal’s accelerated review clock never changes real dates or deadlines."
         + "\n"
@@ -476,14 +497,18 @@ def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversat
         if not STOP.exists():
             if choice.automatic:
                 hint = life.nightly.guidance(choice.key, body, history)
+                topic = life.nightly.signals.relevant(body, history) if hint else None
                 if hint is None and any(continuity._CORRECTION.search(q) for q, _ in history):
                     hint = life.practice.guidance(choice.key)
+                    topic = "correction"
+                if hint and applied is not None and topic in growth.TITLES:
+                    applied.append("lesson.apply." + topic)
                 system += hint or ""
             context = map_notice.grounding(
                 HERE / "runtime/conversation", STOP.parents[1] / "overlay-galaxy-status.json"
             )
             if context:
-                system += context + life.grounding(body)
+                system += context + life.grounding(body) + learning.grounding(body, input_id)
     if conversation:
         system += (
             f"\nThis Spark’s local clock reads {_local_clock()}. "
@@ -567,9 +592,12 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
         if models.parse(q) is None
         and not business.is_command(q)
         and not map_notice.intent(q)
-        and not life.private_turn(q)
+        and not life.private_turn(q, a)
     ]
     purpose = brief = investigation = None
+    if not (extra or {}).get("question"):
+        if answer := learning.answer(body, input_id):
+            return dict(status="complete", text=answer, orb_tools_completed=[])
     if not (extra or {}).get("question") and life.is_command(body):
         return dict(status="complete", text=life.handle(body), orb_tools_completed=[])
     if not (extra or {}).get("question"):
@@ -675,6 +703,7 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
             _ok(specs)
         if purpose:
             history = direction.grounding(history, thread.current)
+        applied = []
         if investigation is not None:
             messages = investigation
         elif brief is not None:
@@ -684,7 +713,17 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
                 dict(role="user", content=brief or "Choose a measurable business opportunity and draft an offer."),
             ]
         else:
-            messages = _prompt(text, extra, specs, history, choice, engine is bolt, conversation=not purpose)
+            messages = _prompt(
+                text,
+                extra,
+                specs,
+                history,
+                choice,
+                engine is bolt,
+                conversation=not purpose,
+                applied=applied,
+                input_id=input_id,
+            )
             if re.search(
                 r"\b(?:atom|ventures?|business(?:es)?|revenue|paid product|portfolios?|trading|profit)\b", body, re.I
             ):
@@ -779,7 +818,7 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
                 if purpose:
                     phase = "rethinking" if purpose == "rethink" else "planning"
                 status.show(phase, choice.key)
-                with capabilities.running("local.inference"):
+                with capabilities.running("local.inference"), capabilities.running(applied[0] if applied else None):
                     r = engine.generate(messages, max_tokens=960, temperature=0.15, timeout=remaining(), **params)
                 remaining()
                 row = r["choices"][0]

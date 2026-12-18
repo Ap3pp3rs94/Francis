@@ -112,8 +112,12 @@ class Watch:
 def _run(life):
     from gi.repository import GLib, Gio  # noqa: F401
     import francis_chat_state
+    import francis_growth as growth
+    import francis_learning_reply as learning
 
     watch = Watch(life)
+    publisher = growth.Publisher(life)
+    publisher.attach(GLib)
     loop = GLib.MainLoop()
     notify_after = 0.0
 
@@ -122,10 +126,13 @@ def _run(life):
         try:
             prior = watch.child
             delay = watch.poll(time.monotonic())
+            if publisher.listener:
+                publisher.refresh()
             now = time.monotonic()
             if not watch.child and not watch.sending and (prior or now >= notify_after) and _available(now):
                 notify_after = now + 60
-                life.announce()
+                if not learning.reconcile():
+                    life.announce()
         except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
             watch.cancel()
             delay = 30

@@ -128,7 +128,7 @@ class CallBoundaries(unittest.TestCase):
 
     def test_nightly_batch_interrupt_removes_capability_and_lane(self):
         with (
-            patch.object(practice.nightly, "current", return_value={"scores": {"qwen": {}}}),
+            patch.object(practice.nightly, "current", return_value={"topic": "evidence", "scores": {"qwen": {}}}),
             patch.object(practice, "_current", return_value=True),
             patch.object(practice.signal, "signal"),
             patch.object(practice.pm, "PrivateModel", return_value=nullcontext(Mock())),
@@ -136,7 +136,7 @@ class CallBoundaries(unittest.TestCase):
             self.assertRaises(InterruptedError),
         ):
             practice._batch("qwen", "base", recurring=True)
-        self.assertEqual(self.seen, [("local.nightly",)])
+        self.assertEqual(self.seen, [("lesson.study.evidence", "local.nightly")])
         self.assertFalse(any(r["live"] for r in chat.activity.read()))
 
     def test_report_marker_only_for_the_actual_insert(self):

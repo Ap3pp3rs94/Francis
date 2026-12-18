@@ -1,9 +1,10 @@
 """Conservative hints from one ordinary Reply turn. A hint is not an error verdict."""
 
+import json
 import re
 
 TOPICS = ("correction", "constraints", "numbers", "evidence", "reference")
-REASONS = ("feedback", "retry", "uncertain")
+REASONS = ("feedback", "retry", "uncertain", "mismatch")
 
 # A revision of the plan can need careful handling without indicating an earlier mistake.
 _REVISION = re.compile(
@@ -90,6 +91,43 @@ def _topic(text):
     return next((name for name, pattern in _DOMAINS if pattern.search(text)), None)
 
 
+_CALCULATION = re.compile(r"(?:(?:what is|what's|calculate|compute|solve) )?([0-9]{1,8}) ?([+*×-]) ?([0-9]{1,8})[?=.]?")
+_RESULT = re.compile(r"(?:(?:the )?(?:answer|result|total) is )?(-?[0-9]{1,17})[.]?")
+_JSON = re.compile(
+    r"^(?:please )?(?:return|output|reply with|respond with) (?:only (?:valid )?json|(?:valid )?json only)[.:!] "
+)
+
+
+def mismatch(body, answer):
+    """Measure only narrow, unambiguous requests. Never run user expressions or parse an explanation."""
+    text, response = _text(body), _text(answer)
+    if not text or not response or _BOUNDARY.search(response) or _UNSURE.match(response):
+        return None
+    if expression := _CALCULATION.fullmatch(text):
+        a, op, b = expression.groups()
+        if op == "-" and text[0].isdigit() and not text.endswith(("?", "=")):
+            return None  # A bare range could be a date.
+        if "=" in response:
+            lhs, _, rhs = response.partition("=")
+            if lhs.replace(" ", "") != a + op + b:
+                return None
+            response = rhs.strip()
+        result = _RESULT.fullmatch(response)
+        if not result:
+            return None
+        x, y = int(a), int(b)
+        if int(result[1]) != {"+": x + y, "-": x - y, "*": x * y, "×": x * y}[op]:
+            return "numbers"
+    if _JSON.match(text) and response.startswith(("{", "[", "```")) and not _REVISION.search(text):
+        try:
+            json.loads(answer)
+        except json.JSONDecodeError:
+            return "constraints"
+        except (RecursionError, ValueError):
+            pass  # The parser hit a local limit.
+    return None
+
+
 def relevant(body, history):
     """Select at most one applicable hint, avoiding unrelated conversation history."""
     text = _text(body)
@@ -115,6 +153,8 @@ def signal(body, history, answer):
     text, response = _text(body), _text(answer)
     if not text or not response or _EXAMPLE.match(text) or _REVISION.search(text) or _BOUNDARY.search(response):
         return None
+    if failed := mismatch(body, answer):
+        return failed, "mismatch"
     prior = _last(history)
     if prior and _FEEDBACK.match(text):
         return _topic(text) or _topic(prior) or "correction", "feedback"

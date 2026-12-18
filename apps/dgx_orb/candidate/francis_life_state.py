@@ -280,6 +280,9 @@ def entries(data, retained):
         result.append(
             dict(
                 date=row["day"] or "Time unavailable",
+                source=key,
+                active=key == active,
+                intent=sources.intent(row) if row["kind"] != "reply" else "",
                 fact=row["fact"],
                 outcome=row["outcome"],
                 possibility=note["possibility"] if note else "",

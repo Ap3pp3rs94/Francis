@@ -75,6 +75,40 @@ _PAIRS = """
 """
 
 
+_NOTICE = re.compile(
+    r"The public notice listed (signup|subscription checkout|download) as closed on (\d{4}-\d\d-\d\d)\."
+)
+
+
+def priority(row):
+    """Review contradicting evidence before other work. Ties retain source order."""
+    outcome = row["outcome"]
+    if _REPORT["refuted"] in outcome:
+        return 0
+    if _FORECAST["missed"] in outcome:
+        return 1
+    if _TOPICS["atom_conflict"] in row["fact"]:
+        return 2
+    if row["fact"] == "I proposed a goal in Reply.":
+        return 3
+    if outcome and outcome != _FORECAST["pending"]:
+        return 4
+    return 5 if _NOTICE.search(row["fact"]) else 6
+
+
+def intent(row):
+    """Only fixed purposes derived from typed journal facts, never proposed instructions."""
+    return (
+        "Reconsider the proposal you reported as refuted.",
+        "Find which assumption could explain the missed forecast.",
+        "Resolve conflicting evidence about ATOM access.",
+        "Turn the current aim into a test with a clear success criterion.",
+        "Check what the latest outcome changes.",
+        "Check whether the public ATOM notice has changed.",
+        "Find evidence that could change the next decision.",
+    )[priority(row)]
+
+
 def _key(*parts):
     return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
 
