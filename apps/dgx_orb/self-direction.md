@@ -40,6 +40,34 @@ Direct map questions can check the current point even when automatic context is 
 
 The local feed at `~/.local/share/francis/activity` contains fixed activity codes, engine names, broad topics, review numbers, process identifiers and timing. It excludes messages, tool arguments, amounts, customer records and model prose. The map only displays current work. It ignores recent outcomes still kept in local storage, signals from earlier boots, inactive processes and active signals older than 150 seconds.
 
+## Life journal
+
+Open **Map → Find → Life journal** or ask **“How was your day?”** in Reply. Francis keeps one view of retained records and the questions they raise. The inspector shows up to four distinct entries. The Live activity overview shows a shorter summary. A green point appears during a review. Reading a stored entry never replays the work.
+
+| Journal label | What it means |
+| --- | --- |
+| Recorded | A completed exchange or saved review that Francis can still verify |
+| Outcome | A recorded forecast result or a report from you, when available |
+| What if | A conditional question from a local model, shown with its real review time |
+| Proposed check | One way to investigate the question. The journal cannot execute it. |
+
+Only the review clock runs at **7×**. In 24 real hours it covers seven review days. Francis checks for new evidence up to four times per review day while the Orb is running and quiet. Empty windows and time away produce no synthetic events. The next window indicates an opportunity. Sending a chat interrupts a review.
+
+Ask **“What time is it?”** for the local clock on the Spark. It also supplies the date and time to ordinary chat. Actual records keep their original dates. Older exchanges lack timestamps, so the journal labels them **Time unavailable**. The review clock never controls real deadlines.
+
+| In Reply | What happens |
+| --- | --- |
+| `/life start` | Enable the journal after installing the [local worker](README.md#life-journal) |
+| `/journal`, `/life` or `/life journal` | Check retained records and proposals |
+| `/life time` | Compare the local and review clocks |
+| `/life next` | Request an earlier review if there’s new evidence |
+| `/life pause` or `/life resume` | Freeze or continue the review clock and background work |
+| `/life forget` | Clear the proposed checks and pause reviews. The source records remain. |
+
+The journal reads up to eight eligible completed exchanges from the newest 256 Reply messages and up to twelve saved judgment entries. It groups matching summaries and shows dated reviews first. The journal reader uses fixed descriptions. Message text and identifying details stay out of its output. A generic exchange alone cannot support a new hypothesis. A changed outcome or missing source invalidates an earlier proposal. The map can take a second to pick up a change.
+
+The worker uses Qwen in automatic mode and respects manual model selection. All local models share the same journal. Its private index at `~/.local/share/francis/life-journal` holds at most 24 proposals with source fingerprints and timing. The review process has no desktop tools or financial connection. It does not train model weights or create a biography.
+
 ## Independent judgment
 
 Ask **“What changed your mind?”** in Reply. Francis compares fresh access notices, the weakest step in the latest ATOM customer group and interest in active drafts. He considers conflicting evidence, small samples, possible alternative explanations and the cost of testing a proposal. A notice that signup is closed can reflect an intentional pilot. A different offer with repeatable demand can take priority.

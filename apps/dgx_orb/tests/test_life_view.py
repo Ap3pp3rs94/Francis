@@ -1,0 +1,309 @@
+"""One journal node separates recorded facts from hypotheses and live reviews."""
+
+from collections import namedtuple
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+root = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(root / "candidate"), str(root / "map")]
+import francis_life_view as life  # noqa: E402
+
+
+Node = namedtuple("Node", "key parent title detail kind source", defaults=(None,))
+RECT = (107, 52, 336, 245)
+REV = "012345abcdef"
+CLOCK = dict(local_time="Thu · 10:45 pm CST", sim_day=6, sim_time="11:45 pm", next_local="Thu · 10:47 pm CST")
+LATEST = dict(
+    date="Dec 17 · 10:00 pm CST",
+    fact="I reviewed the latest measurements.",
+    outcome="The measured response time was 320 ms.",
+    possibility="A shorter request could reduce latency.",
+    check="Compare two request sizes using the same input.",
+    reviewed="Dec 17 · 10:31 pm CST",
+)
+EARLIER = dict(date="2026-12-16", fact="I recorded a baseline.", outcome="", possibility="", check="")
+
+
+def sample(phase, *entries):
+    return dict(phase=phase, engine="qwen", entries=list(entries))
+
+
+class LifeView(unittest.TestCase):
+    def setUp(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.reader = self.enterContext(patch.object(life.state, "view", return_value=None))
+        self.enterContext(patch.object(life.panel.activity, "ROOT", tmp / "work"))
+        self.now = 100
+        self.enterContext(patch.object(life.time, "monotonic", side_effect=lambda: self.now))
+        self.feed = life.Feed()
+        self.feed.overlay = True
+        self.enterContext(patch.object(self.feed, "_visible"))
+        self.enterContext(patch.object(self.feed, "_clock_for_map"))
+        self.enterContext(patch.object(self.feed.gaze, "draw"))
+        self.enterContext(patch.object(life.work.graph, "draw"))
+        xy = {"francis": (620, 370, 1), life.work.KEY: (620, 270, 1), life.KEY: (620, 510, 1)}
+        self.frame = dict(
+            key=(REV, 1280, 800, 1, life.KEY, (), None, False, None),
+            xy=xy,
+            hit_keys=set(xy),
+            nodes=self.feed.nodes(Node),
+        )
+
+    def update(self, phase, *entries, **fields):
+        self.now += 0.1
+        with patch.object(life.state, "view", return_value=sample(phase, *entries) | fields):
+            self.feed._refresh()
+
+    def show(self, selected=life.KEY):
+        self.feed.present(Mock(), 1280, 800, self.frame, (8, -4), selected, Mock(), Node)
+
+    def test_stable_search_and_recorded_entries_are_read_only(self):
+        nodes = self.frame["nodes"]
+        node = nodes[-1]
+        self.assertEqual((node.key, node.title, node.kind), ("francis-life", "Life journal", "surface"))
+        self.assertTrue(life.member(node))
+        self.assertFalse(life.member(node._replace(source=object())))
+        self.assertFalse(life.member(node._replace(parent="other")))
+        world = {node.key: None}
+        life.place(world, {"francis": [(node.key, False)]})
+        self.assertEqual(world[node.key], life.SLOT)
+        self.reader.return_value = sample("paused", LATEST, EARLIER)
+        self.assertEqual(self.feed.nodes(Node), nodes)
+        title, rows = self.feed.inspect(life.KEY)
+        self.assertEqual(title, node.title)
+        self.assertEqual(
+            rows,
+            [
+                "Status  Paused",
+                "RECORDED  " + LATEST["date"],
+                LATEST["fact"],
+                "Outcome · " + LATEST["outcome"],
+                "WHAT IF  " + LATEST["reviewed"],
+                LATEST["possibility"],
+                "PROPOSED CHECK  Not run",
+                LATEST["check"],
+                "RECORDED  " + EARLIER["date"],
+                EARLIER["fact"],
+            ],
+        )
+        self.assertNotIn(LATEST["fact"], str(nodes))
+
+    def test_four_distinct_records_and_no_invented_date_or_outcomes(self):
+        more = [dict(EARLIER, date="Time unavailable", fact=f"Measurement {i}") for i in range(5)]
+        undated = {key: value for key, value in LATEST.items() if key != "reviewed"}
+        self.update("waiting", undated, dict(undated), EARLIER, *more)
+        rows = self.feed.inspect(life.KEY)[1]
+        self.assertEqual(rows.count(LATEST["fact"]), 1)
+        self.assertEqual(rows.count("RECORDED  Time unavailable"), 2)
+        self.assertEqual(rows[-1], "Measurement 1")
+        self.assertEqual(rows.count("WHAT IF"), 1)
+        self.assertEqual(rows.count("PROPOSED CHECK  Not run"), 1)
+        self.assertEqual(sum(row.startswith("Outcome") for row in rows), 1)
+
+    def test_no_journal_and_empty_journal_are_distinct(self):
+        self.assertEqual(self.feed.inspect(life.KEY)[1], ["Journal unavailable"])
+        self.update("waiting")
+        self.assertIn("No entries recorded yet", self.feed.inspect(life.KEY)[1])
+        self.assertFalse(self.feed._life_content()[1])
+        self.reader.return_value = dict(phase="choosing", scene={"place": "old data"})
+        self.feed._refresh()
+        self.assertEqual(self.feed.inspect(life.KEY)[1], ["Journal unavailable"])
+        self.assertFalse(self.feed._life_content()[1])
+
+    def test_hot_reload_and_focus_share_only_the_committed_category(self):
+        focus = life.synapses.francis_focus
+        with patch.object(focus, "TOPICS", frozenset({"map"})), patch.object(life.synapses.Feed, "enable"):
+            self.feed.enable()
+            self.assertEqual(focus.TOPICS, {"life", "map"})
+        self.show()
+        self.assertEqual(self.feed.focus, (REV, "life"))
+        self.show(life.work.KEY)
+        self.assertEqual(self.feed.focus, (None, None))
+        self.frame["nodes"].append(self.frame["nodes"][-1])
+        self.show()
+        self.assertEqual(self.feed.focus, (None, None))
+        self.frame["nodes"].pop()
+        self.frame["hit_keys"].remove(life.KEY)
+        self.show()
+        self.assertEqual(self.feed.focus, (None, None))
+
+    def test_review_clock_never_changes_dates_or_suggests_work_is_faster(self):
+        self.update("waiting", LATEST, **CLOCK)
+        rows = self.feed.inspect(life.KEY)[1]
+        self.assertEqual(
+            rows[:5],
+            [
+                "Local time  Thu · 10:45 pm CST",
+                "Review clock · 7×  Day 6 · 11:45 pm",
+                "Status  Waiting",
+                "Next window  Thu · 10:47 pm CST",
+                "RECORDED  " + LATEST["date"],
+            ],
+        )
+        view, active = self.feed._details(None)
+        self.assertFalse(active)
+        self.assertNotIn("7×", str(view.items))
+        self.update("waiting", LATEST, **dict(CLOCK, next_local="", sim_day=7, sim_time="7:31 am"))
+        rows = self.feed.inspect(life.KEY)[1]
+        self.assertEqual(rows[1], "Review clock · 7×  Day 7 · 7:31 am")
+        self.assertEqual(rows[3:5], ["Next window  Due now", "RECORDED  " + LATEST["date"]])
+        self.assertFalse(self.feed._life_content()[1])
+
+    def test_clocks_never_invent_a_schedule_or_reuse_old_readings(self):
+        for phase in ("paused", "offline", "preparing", "choosing", "reflecting"):
+            self.update(phase, **CLOCK)
+            rows = self.feed.inspect(life.KEY)[1]
+            self.assertIn(CLOCK["local_time"], rows[0])
+            self.assertIn(CLOCK["sim_time"], rows[1])
+            self.assertNotIn("Next window", str(rows))
+        self.update("waiting", local_time=CLOCK["local_time"])
+        rows = self.feed.inspect(life.KEY)[1]
+        self.assertNotIn("7×", str(rows))
+        self.assertNotIn("Due now", str(rows))
+        self.update("waiting")
+        rows = self.feed.inspect(life.KEY)[1]
+        self.assertEqual(rows[0], "Status  Waiting")
+        self.assertNotIn("Local time", str(rows))
+        self.assertNotIn("Next window", str(rows))
+
+    def test_overview_keeps_all_work_tabs_and_their_own_inspectors(self):
+        self.update("waiting", LATEST, EARLIER)
+        view, active = self.feed._details(None)
+        self.assertFalse(active)
+        self.assertIn("LIFE JOURNAL", [item.text for item in view.items])
+        self.assertIn(LATEST["fact"], [item.text for item in view.items])
+        self.assertIn(LATEST["date"], [item.note for item in view.items])
+        self.assertNotIn(EARLIER["fact"], str(view.items))
+        self.assertNotIn(LATEST["possibility"], str(view.items))
+        self.assertNotIn(LATEST["check"], str(view.items))
+        self.assertEqual(view.codes, ("QUIET",) * 6)
+        detail = life.panel.TITLE, life.work.Rows(None, view.items)
+        for lane, (x, y, _, _) in life.work.tabs(RECT).items():
+            self.assertEqual(life.work.target(RECT, detail, x, y), life.work.lanes.KEYS[lane])
+            self.assertIsNone(life.work.target(RECT, self.feed.inspect(life.KEY), x, y))
+            self.assertNotIn("LIFE JOURNAL", str(self.feed._details(lane)))
+        self.update("reflecting", LATEST)
+        view, active = self.feed._details(None)
+        self.assertTrue(active)
+        self.assertNotIn("No active work", str(view.items))
+        self.assertEqual(view.codes, ("QUIET",) * 6)
+
+    def test_green_only_while_verified_and_ring_only_at_phase_changes(self):
+        with patch.object(life.work.graph, "_light") as light:
+
+            def lights():
+                light.reset_mock()
+                self.show()
+                return [(call.args[1], call.args[3]) for call in light.call_args_list]
+
+            steady = [((628, 506), 4.25)]
+            ring = [((628, 506), 13), ((628, 266), 13)]
+            self.update("preparing")
+            self.assertEqual(lights(), steady)
+            self.update("choosing")
+            self.assertEqual(lights(), steady + ring)
+            self.now += 1
+            self.update("choosing")
+            self.assertEqual(lights(), steady)
+            self.update("reflecting")
+            self.assertEqual(lights(), steady + ring)
+            for phase in ("waiting", "paused", "offline"):
+                self.update(phase, LATEST)
+                self.assertEqual(lights(), [])
+            self.update("preparing")
+            self.now += life.work.strip.STALE + 1
+            self.assertEqual(lights(), [])
+            self.assertNotIn("LIFE JOURNAL", str(self.feed._details(None)))
+            self.update("choosing")
+            self.assertEqual(lights(), steady)
+            with patch.object(life.state, "view", side_effect=OSError):
+                self.feed._refresh()
+            self.assertEqual(lights(), [])
+
+    def test_overlay_labels_leave_live_work_and_lane_glyphs_intact(self):
+        self.update("choosing")
+        self.show()
+        branch = life.work.graph.draw.call_args.args[3]
+        self.assertEqual(branch[0].detail, "Journal · Choosing")
+        self.assertEqual([n.detail for n in branch[1:]], ["No active work"] * 6)
+        ui = Mock()
+        with patch.object(life.work.graph, "glyph") as glyph:
+
+            def render():
+                ui.reset_mock()
+                glyph.reset_mock()
+                self.feed.paint(Mock(), 1680, 1050, ui)
+                self.assertEqual([call.args[1] for call in glyph.call_args_list], [None, *life.work.TABS])
+                return [call.args[3] for call in ui.label.call_args_list]
+
+            self.assertEqual(render(), ["JOURNAL", "Choosing"])
+            life.panel.activity.emit("reply", "thinking", engine="bolt")
+            self.update("choosing")
+            self.assertEqual(render()[0], "LIVE")
+            self.assertIn("LIFE JOURNAL", str(self.feed._details(None)))
+            life.panel.activity.emit("reply", "complete")
+            self.update("waiting")
+            self.assertEqual(render(), ["QUIET", "No active work"])
+
+    def test_pause_and_late_worker_cannot_relight_a_completed_turn(self):
+        self.update("waiting")
+        self.show()
+        window = Mock()
+        window.get_allocated_width.return_value = 1280
+        window.get_allocated_height.return_value = 800
+        self.feed._window_size = (1280, 800)
+        self.assertTrue(self.feed._pulse(window))
+        window.reset_mock()
+        self.assertTrue(self.feed._pulse(window))
+        window.queue_draw_area.assert_not_called()
+        self.update("choosing")
+        self.assertTrue(self.feed._pulse(window))
+        window.queue_draw_area.assert_any_call(*life.work.activity_rect(1280, 800))
+        for rect in self.feed._life_areas:
+            window.queue_draw_area.assert_any_call(*rect)
+
+        def delayed():
+            self.update("paused", LATEST)
+            return sample("reflecting")
+
+        with patch.object(life.state, "view", side_effect=delayed):
+            self.feed._refresh()
+        self.assertFalse(self.feed._life_content()[1])
+        self.assertIn("Paused", str(self.feed.inspect(life.KEY)))
+        self.assertTrue(self.feed._pulse(window))
+        self.show()
+        window.reset_mock()
+        self.assertTrue(self.feed._pulse(window))
+        window.queue_draw_area.assert_not_called()
+
+    def test_inspector_updates_in_place_and_paint_never_reads_the_journal(self):
+        self.update("preparing", LATEST, EARLIER, **CLOCK)
+        c, ui, cairo = Mock(), Mock(), Mock()
+        c.text_extents.side_effect = lambda text: SimpleNamespace(x_advance=7 * len(text))
+        c.get_target.return_value.get_width.return_value = RECT[2] + 5
+        c.get_target.return_value.get_height.return_value = RECT[3] + 5
+        c.user_to_device.return_value = (2, 2)
+        cairo.Context.return_value = c
+        with patch.object(life.state, "view", side_effect=AssertionError):
+            detail = self.feed.inspect(life.KEY)
+            self.assertTrue(self.feed.inspector(c, RECT, detail, ui))
+            self.assertEqual(ui.label.call_args_list[0].args[3], life.TITLE)
+            self.assertGreater(self.feed.limit(RECT, detail, cairo, ui), 0)
+            self.feed._repaint()
+            c.set_operator.assert_not_called()
+            self.update("waiting", EARLIER)
+            self.show()
+            self.feed.paint(Mock(), 1280, 800, ui)
+            c.set_operator.assert_called_once_with(0)
+            self.assertIn(EARLIER["fact"], str(self.feed._cache[4]))
+            self.assertNotIn(LATEST["fact"], str(self.feed._cache[4]))
+            self.assertFalse(self.feed._cache[5])
+            self.assertFalse(self.feed.inspector(c, RECT, (life.TITLE, ["other"]), ui))
+
+
+if __name__ == "__main__":
+    unittest.main()

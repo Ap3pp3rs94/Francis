@@ -62,6 +62,7 @@ class MapHooks(unittest.TestCase):
         graph.member.side_effect = lambda n: n.key == "activity"
         feed.scene.return_value = False
         module = SimpleNamespace(KEY="activity", Feed=lambda: feed, activity_rect=Mock(), graph=graph, target=Mock())
+        life = SimpleNamespace(Feed=lambda: feed, member=lambda n: n.key == "francis-life", place=Mock())
         console = Mock()
         env = dict(
             Node=str,
@@ -72,7 +73,7 @@ class MapHooks(unittest.TestCase):
             zoom_rect=lambda w, h: (w, h),
             attach_connections=lambda rows, *_: rows,
         )
-        with patch.dict(sys.modules, map_signals=SimpleNamespace(), francis_work_map=module, francis_synapses=module):
+        with patch.dict(sys.modules, map_signals=SimpleNamespace(), francis_work_map=module, francis_life_view=life):
             exec(attach.integrate(FIXTURE), env)
         feed.limit.return_value = 0
         self.assertEqual(env["inspector_scroll_limit"](900, 700, None), 0)
@@ -87,6 +88,9 @@ class MapHooks(unittest.TestCase):
         self.assertEqual(env["inspect"](None, SimpleNamespace(key="base")), ("base", []))
         self.assertEqual(env["inspect"](None, SimpleNamespace(key="activity")), ("Activity", ["Reading"]))
         feed.inspect.assert_called_once_with("activity")
+        feed.inspect.return_value = ("Life journal", ["Recorded"])
+        self.assertEqual(env["inspect"](None, SimpleNamespace(key="francis-life")), ("Life journal", ["Recorded"]))
+        feed.inspect.assert_called_with("francis-life")
         items = [
             SimpleNamespace(key=key, kind=kind, parent="root")
             for key, kind in [
@@ -94,11 +98,13 @@ class MapHooks(unittest.TestCase):
                 ("other", "surface"),
                 ("primary", "profile"),
                 ("cap", "cap-domain"),
+                ("francis-life", "surface"),
             ]
         ]
-        self.assertEqual(list(env["map_relationships"](items)), [items[0], items[2], items[3]])
+        self.assertEqual(list(env["map_relationships"](items)), [items[0], items[2], items[3], items[4]])
         self.assertEqual(env["_sphere_world"]({"a": 1}, {}), {"a": 1})
         graph.place.assert_called_once_with({"a": 1}, {})
+        life.place.assert_called_once_with({"a": 1}, {})
         env["activity_target"](800, 600, None, 4, 5)
         module.target.assert_called_once_with((1, 2, 10, 20), None, 4, 5)
         env["draw_zoom_control"](None, 900, 700, 1.0)
@@ -124,6 +130,7 @@ class MapHooks(unittest.TestCase):
             FIXTURE.replace("    if not ref", "    if not ref:return head,lines\n    if not ref"),
             FIXTURE + "import map_signals\n",
             FIXTURE + "AttentionFeed = 0\n",
+            FIXTURE + "life_map = None\n",
             FIXTURE + "def snapshot(): pass\n",
             FIXTURE + "##" + ("x" * attach.LIMIT),
         ):
@@ -157,6 +164,10 @@ class PrivateStage(unittest.TestCase):
                 "francis_focus.py",
                 "francis_chat_state.py",
                 "francis_synapses.py",
+                "francis_life_view.py",
+                "francis_journal_sources.py",
+                "francis_life_clock.py",
+                "francis_life_state.py",
                 "francis_compact_hook.py",
                 "francis_wake.py",
                 "francis_map_activity.py",

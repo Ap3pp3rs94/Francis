@@ -24,6 +24,7 @@ _REQUEST = re.compile(
 # A selection describes a point on the map. It never establishes that a job
 # ran, a model loaded or an external action took place.
 _POINTS = {
+    "life": "You’ve selected my life journal. Use /journal for recorded work, open questions and proposed checks.",
     "board": "I see the jobs board selected. Open a task to check what it’s waiting for.",
     "task": "I see a task selected. Double-click its point to check the source before deciding what to do next.",
     "blocked": "I see a blocked item selected. I’d open its details and check which dependency needs attention first.",
@@ -68,6 +69,7 @@ _BUSINESS = {
     "venture": "Use /venture to review the draft queue.",
 }
 _SELECTIONS = {
+    "life": "Life journal. Use /journal for the records behind my review",
     "activity": "Live activity",
     "reply": "Reply",
     "board": "jobs board",

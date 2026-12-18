@@ -14,7 +14,7 @@ import weakref
 
 TOPICS = frozenset(
     "activity reply warmup model review prediction business board task blocked skills "
-    "sessions schedule capabilities system map".split()
+    "sessions schedule capabilities system map life".split()
 )
 
 

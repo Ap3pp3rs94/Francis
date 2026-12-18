@@ -1,0 +1,16 @@
+[Unit]
+Description=Francis local life journal and evidence review
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -IB %h/.local/share/francis/orb-desktop-bridge/candidate/francis_life_worker.py --watch
+Restart=on-failure
+RestartSec=60
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=true
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=default.target

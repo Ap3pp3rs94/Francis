@@ -32,6 +32,18 @@ For the live graph overlay, clickable strip and six inspector tabs, stage the or
 
 Keep both staging folders private. The original files can include local settings. Back up, review and install the staged shell separately. Relaunch the Orb normally to load shell changes and any previously imported dependencies. Neither helper starts or stops a process.
 
+## Life journal
+
+With the matching Orb map and Reply modules installed, the optional [life journal](self-direction.md#life-journal) can run between chats. The user service expects the bridge in `~/.local/share/francis/orb-desktop-bridge/candidate`. From `apps/dgx_orb`, on a configured Spark, run
+
+```sh
+install -Dm600 services/francis-life-journal.service ~/.config/systemd/user/francis-life-journal.service
+systemctl --user daemon-reload
+systemctl --user enable --now francis-life-journal.service
+```
+
+Send `/life start` in Reply and open **Map → Find → Life journal**. Starting the service alone does not enable reviews. The local worker needs a fresh Orb and yields to chat. Use `/life pause` to pause or `systemctl --user disable --now francis-life-journal.service` to stop the service. Both leave the journal in `~/.local/share/francis/life-journal`.
+
 ## Desktop integration
 
 `candidate/` contains the Reply, Home and review modules for an existing DGX Orb desktop bridge. Its modules import one another from the same directory. [Stage and verify a source copy](install.py) in a new private directory before integrating with a host.

@@ -130,6 +130,25 @@ What is materially true now:
 > Older dated entries are archived under docs/operations/archive/ (see scripts/archive-completion-ledger.ps1).
 > Historical undated ledger body is archived under docs/operations/archive/COMPLETION_LEDGER_STATIC_HISTORY_2026-07-03.md.
 
+### 2026-12-17 - A shared life journal grounded in Orb records
+
+The [life journal](../../apps/dgx_orb/self-direction.md#life-journal)
+combines retained Reply and judgment records with clearly marked questions
+and proposed checks. It uses fixed summaries and reads dates from source
+records where available. Removing the underlying evidence removes its
+entry on refresh. The worker can propose a test and cannot execute it.
+
+A separate review clock covers a week in 24 elapsed hours. Tests exercised
+28 review windows, missing evidence, interrupted writes, duplicate records,
+source deletion, revised outcomes and local daylight saving changes. Reply
+uses the Spark clock for direct time questions and ordinary model context.
+
+The public and personalized builds each passed 432 isolated tests across
+45 suites and four dry runs. The Spark journal showed preparing, choosing,
+reflecting and waiting during a local review. The map reloaded in place.
+Checks covered Reply retrieval, the six work tabs, GPU alignment, inspector
+scrolling and restoration on disposable copies.
+
 ### 2026-12-17 - Reply and Orb respond to the same live activity
 
 The [chat and map](../../apps/dgx_orb/self-direction.md#live-activity-on-the-map)

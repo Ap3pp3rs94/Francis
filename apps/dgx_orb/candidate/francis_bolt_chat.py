@@ -1,6 +1,7 @@
 """One local Reply turn. No gateway prompt, chat mutation, provider chain or web fallback."""
 
 from contextlib import ExitStack, redirect_stdout, redirect_stderr
+from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ from francis_visit_receipt import Tracker  # noqa: E402
 import francis_public_web as public_web  # noqa: E402
 import francis_models as models  # noqa: E402
 import francis_notice as map_notice  # noqa: E402
+import francis_life as life  # noqa: E402
 import francis_continuity as continuity  # noqa: E402
 import francis_direction as direction  # noqa: E402
 import francis_business as business  # noqa: E402
@@ -40,6 +42,13 @@ WINDOW = {
 }
 STOP = Path(adapter.PROFILE_HOME) / "artifacts/orb-artcraft/runtime/commands/STOP"
 MAX_STEPS = 9
+_CLOCK_SUBJECT = r"(?:time(?: and date)?|date(?: and time)?|day(?: of the week)?)"
+_CLOCK_QUERY = re.compile(
+    rf"(?:(?:(?:tell me|do you know) )?what {_CLOCK_SUBJECT} (?:is it|it is|is today)|"
+    r"(?:what(?:'s|s| is| are)|tell me|give me|show me|do you know) "
+    rf"(?:(?:the |your )?(?:(?:current|actual|real) )?(?:local )?{_CLOCK_SUBJECT}|today'?s date))"
+    r"(?: (?:here|locally|on (?:this|the|my) (?:dgx )?spark))?(?: (?:now|right now|today))?"
+)
 _REQUEST = re.compile(
     r"^(?:(?:hey |ok |okay )?francis[,! ]+)?(?:please |go ahead and )?(?:(?:can|would|could|will) you (?:please )?)?(?:(?:i (?:want|need) you to )|(?:let.s ))?"
 )
@@ -51,6 +60,14 @@ _ACTION = re.compile(
 def _ok(v):
     if not v:
         raise ValueError("Could not verify the local turn.")
+
+
+def _local_clock():
+    """One Spark wall-clock reading, including the offset in effect at that instant."""
+    now = datetime.now(UTC).astimezone()
+    offset = now.strftime("%z")
+    clock = now.strftime("%I:%M:%S %p %Z").lstrip("0")
+    return f"{now:%A, %B} {now.day}, {now.year} at {clock} (UTC{offset[:3]}:{offset[3:]})"
 
 
 def voice_intent(body):
@@ -367,6 +384,7 @@ def context(rows):
         and not models.parse(r["body"])
         and not business.is_command(r["body"])
         and not map_notice.intent(r["body"])
+        and not life.private_turn(r["body"])
     }
     pairs = []
     for r in rows:
@@ -416,6 +434,8 @@ def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversat
         continuity.IDENTITY
         + "\n"
         + direction.GUIDANCE
+        + "\nYour own history is your recorded work as the Orb. Never invent a biography, activity, feelings, "
+        "statistics or elapsed time. The journal’s accelerated review clock never changes real dates or deadlines."
         + "\n"
         + before
         + "\nYour actual inference is local "
@@ -451,6 +471,11 @@ def _prompt(text, extra, tools, history, choice=None, managed=True, *, conversat
             system += map_notice.grounding(
                 HERE / "runtime/conversation", STOP.parents[1] / "overlay-galaxy-status.json"
             )
+    if conversation:
+        system += (
+            f"\nThis Spark’s local clock reads {_local_clock()}. "
+            "Use this reading for relative dates. Clock readings from earlier turns are historical."
+        )
     messages = [dict(role="system", content=system)]
     for q, a in history:
         _ok(all(type(x) is str and 0 < len(x) <= 4000 for x in (q, a)))
@@ -526,10 +551,17 @@ def _respond(text, extra, history, progress, input_id, keep_warm, status):
     history = [
         (q, a)
         for q, a in history
-        if models.parse(q) is None and not business.is_command(q) and not map_notice.intent(q)
+        if models.parse(q) is None
+        and not business.is_command(q)
+        and not map_notice.intent(q)
+        and not life.private_turn(q)
     ]
     purpose = brief = investigation = None
+    if not (extra or {}).get("question") and life.is_command(body):
+        return dict(status="complete", text=life.handle(body), orb_tools_completed=[])
     if not (extra or {}).get("question"):
+        if _CLOCK_QUERY.fullmatch(companion._request(body)):
+            return dict(status="complete", text=f"On this Spark, it’s {_local_clock()}.", orb_tools_completed=[])
         request = map_notice.intent(body)
         if request:
             answer = map_notice.answer(request, STOP.parents[1] / "overlay-galaxy-status.json")

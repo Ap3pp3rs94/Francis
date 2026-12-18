@@ -13,6 +13,9 @@ SUPPORT = (
     HERE.parent / "candidate" / "francis_activity.py",
     HERE.parent / "candidate" / "francis_focus.py",
     HERE.parent / "candidate" / "francis_chat_state.py",
+    HERE.parent / "candidate" / "francis_journal_sources.py",
+    HERE.parent / "candidate" / "francis_life_clock.py",
+    HERE.parent / "candidate" / "francis_life_state.py",
     HERE / "francis_map_activity.py",
     HERE / "francis_live_panel.py",
     HERE / "francis_lanes.py",
@@ -21,6 +24,7 @@ SUPPORT = (
     HERE / "francis_compact_hook.py",
     HERE / "francis_wake.py",
     HERE / "francis_synapses.py",
+    HERE / "francis_life_view.py",
 )
 
 # Each anchor must be an entire, direct statement in its original scope.
@@ -29,8 +33,8 @@ HOOKS = (
         None,
         "import map_signals",
         "",
-        "import francis_work_map as map_activity\nfrom francis_synapses import Feed as AttentionFeed\n"
-        "_feed = AttentionFeed()\nactivity_rect = map_activity.activity_rect\n"
+        "import francis_work_map as map_activity\nimport francis_life_view as life_map\n"
+        "_feed = life_map.Feed()\nactivity_rect = map_activity.activity_rect\n"
         "def activity_target(w,h,detail,x,y):\n    return map_activity.target(inspector_rect(w,h),detail,x,y)\n"
         "def enable_live_overlay():\n    _feed.enable()\n"
         "def live_activity(c,w,h,frame,shift,selected):\n    _feed.present(c,w,h,frame,shift,selected,console,Node)",
@@ -51,13 +55,13 @@ HOOKS = (
     (
         "inspect",
         "    if not ref:return head,lines",
-        "    if map_activity.graph.member(node): return _feed.inspect(node.key)",
+        "    if map_activity.graph.member(node) or life_map.member(node): return _feed.inspect(node.key)",
         "",
     ),
     (
         "_sphere_world",
         "    return growth.complete_tree(out,branches)",
-        "    map_activity.graph.place(out,branches)",
+        "    map_activity.graph.place(out,branches)\n    life_map.place(out,branches)",
         "",
     ),
     (
@@ -79,7 +83,7 @@ HOOKS = (
 
 def integrate(text: str) -> str:
     """Insert the display hooks into the supported renderer without importing or running it."""
-    if "map_activity" in text or "_feed" in text or "AttentionFeed" in text:
+    if any(key in text for key in ("map_activity", "life_map", "_feed", "AttentionFeed", "francis-life")):
         raise ValueError("Renderer already includes activity hooks or conflicting names.")
     tree = ast.parse(text)
     lines = text.split("\n")
@@ -110,7 +114,9 @@ def integrate(text: str) -> str:
         )
     ):
         raise ValueError("Expected one supported map relationship loop.")
-    text = text.replace(membership, membership.replace("(n.kind.", "(map_activity.graph.member(n) or n.kind."))
+    text = text.replace(
+        membership, membership.replace("(n.kind.", "(map_activity.graph.member(n) or life_map.member(n) or n.kind.")
+    )
     if len(text.encode("utf-8")) > LIMIT:
         raise ValueError("Patched renderer exceeds the Map loader's size limit.")
     compile(text, "activity_field.py", "exec")

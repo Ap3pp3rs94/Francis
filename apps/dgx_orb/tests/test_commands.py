@@ -1,5 +1,6 @@
-"""Offline Reply model controls. Run with /usr/bin/python3 -IB tests/test_commands.py."""
+"""Offline Reply commands. Run with /usr/bin/python3 -IB tests/test_commands.py."""
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import importlib
 import sys
@@ -25,6 +26,7 @@ class Commands(unittest.TestCase):
         self.state.mkdir(mode=0o700)
         self.enterContext(patch.object(models, "STATE_DIR", self.state))
         self.enterContext(patch.object(chat, "STOP", self.root / "STOP"))
+        self.enterContext(patch.object(chat.activity, "ROOT", self.root / "activity"))
         self.enterContext(
             patch.object(models.PrivateModel, "__enter__", side_effect=AssertionError("Unexpected private model"))
         )
@@ -52,6 +54,68 @@ class Commands(unittest.TestCase):
         self.bridge.assert_not_called()
         self.web.assert_not_called()
         return result["text"]
+
+    def test_direct_clock_and_date_answers_need_no_model_or_previous_turn(self):
+        local = datetime(2026, 3, 8, 9, 5, 2, tzinfo=timezone(timedelta(hours=-5), "CDT"))
+        with (
+            patch.object(chat, "datetime") as clock,
+            patch.object(models, "choose", side_effect=AssertionError("Clock selected a model")),
+            patch.object(chat.continuity, "recall", side_effect=AssertionError("Clock opened history")),
+        ):
+            clock.now.return_value.astimezone.return_value = local
+            for question in (
+                "What time is it?",
+                "Hey Francis, can you tell me what time it is here right now?",
+                "What's the current local time?",
+                "Do you know the time on this Spark?",
+                "What day of the week is it?",
+                "What’s today’s date?",
+                "What date is it today?",
+                "what is the date and time",
+            ):
+                with self.subTest(question=question):
+                    answer = self.command(question, history=[("What time is it?", "Yesterday at noon.")])
+                    self.assertIn("Sunday, March 8, 2026", answer)
+                    self.assertIn("9:05:02 AM CDT (UTC-05:00)", answer)
+            self.assertEqual(clock.now.call_count, 8)
+
+    def test_clock_refreshes_across_midnight_and_daylight_saving_change(self):
+        winter = timezone(timedelta(hours=-6), "CST")
+        summer = timezone(timedelta(hours=-5), "CDT")
+        with patch.object(chat, "datetime") as clock:
+            clock.now.return_value.astimezone.side_effect = [
+                datetime(2026, 3, 7, 23, 59, 59, tzinfo=winter),
+                datetime(2026, 3, 8, 0, 0, 0, tzinfo=winter),
+                datetime(2026, 3, 8, 3, 0, 0, tzinfo=summer),
+            ]
+            self.assertIn("March 7, 2026 at 11:59:59 PM CST (UTC-06:00)", self.command("What time is it?"))
+            self.assertIn("March 8, 2026 at 12:00:00 AM CST (UTC-06:00)", self.command("What day is it?"))
+            self.assertIn("March 8, 2026 at 3:00:00 AM CDT (UTC-05:00)", self.command("Tell me the time"))
+
+    def test_clock_does_not_capture_other_requests(self):
+        for text in (
+            "What time is my meeting?",
+            "What time is it in Tokyo?",
+            "What time is it in Linden Quay?",
+            "What day is it in your simulated life?",
+            "What time is it and what should we work on?",
+            'Translate "what time is it?"',
+            "What time is it?\nOpen the map.",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(chat._CLOCK_QUERY.fullmatch(chat.companion._request(text)))
+
+    def test_ordinary_prompt_gets_a_fresh_local_clock_even_with_older_history(self):
+        with (
+            patch.object(chat.adapter, "PROFILE_HOME", self.root),
+            patch.object(chat.map_notice, "grounding", return_value=""),
+            patch.object(chat, "_local_clock", side_effect=["first reading", "new reading"]),
+        ):
+            for expected in ("first reading", "new reading"):
+                prompt = chat._prompt(chat.companion.BUBBLE + "Plan for tomorrow", None, {}, [("Time?", "old time")])
+                self.assertIn(expected, prompt[0]["content"])
+                self.assertNotIn("old time", prompt[0]["content"])
+                self.assertEqual(prompt[-1], {"role": "user", "content": "Plan for tomorrow"})
 
     def test_modes_persist_between_helpers(self):
         statuses = {}
